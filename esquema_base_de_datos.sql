@@ -1,0 +1,279 @@
+-- Directorio de Empleados de Val-u: esquema propuesto (PostgreSQL / Supabase)
+-- BORRADOR para aprobación. Aún no se ha aplicado en ningún servidor.
+
+create type rol_usuario as enum ('empleado', 'admin');
+create type estado_solicitud as enum ('pendiente', 'aprobada', 'rechazada');
+
+-- 1. Perfil. El id es el mismo del usuario de inicio de sesión (auth.users).
+-- El administrador crea el registro en el alta; el empleado completa el resto
+-- una sola vez con completar_perfil().
+create table empleados (
+  id                 uuid primary key references auth.users on delete restrict,
+  rol                rol_usuario not null default 'empleado',
+  activo             boolean not null default true,        -- baja lógica: nunca se borran datos
+  recibe_avisos      boolean not null default false,       -- avisos por correo al admin (solo adrian por ahora)
+  nombres            text not null,
+  apellidos          text not null,
+  ci                 text unique,
+  rif                text,
+  fecha_nacimiento   date,
+  fecha_ingreso      date not null,
+  correo_personal    text,
+  correo_corporativo text not null unique,
+  telefono           text,
+  pais               text,
+  ciudad             text,
+  cargo              text not null,
+  perfil_completo    boolean not null default false,
+  creado_en          timestamptz not null default now()
+);
+
+-- 2. Datos de pago. El pago móvil es venezolano; para quienes están fuera del
+-- país se deja un campo libre.
+create table datos_financieros (
+  empleado_id        uuid primary key references empleados on delete restrict,
+  pm_banco           text,
+  pm_telefono        text,
+  pm_ci              text,
+  cuenta_banco       text,
+  cuenta_numero      text,
+  cuenta_tipo        text,
+  otro_metodo_pago   text,
+  actualizado_en     timestamptz not null default now()
+);
+
+-- 3. Compensación: SOLO administradores (ni lectura ni escritura para el empleado).
+create table compensacion (
+  empleado_id        uuid primary key references empleados on delete restrict,
+  tipo               text not null check (tipo in ('por_hora', 'mensual')),
+  monto              numeric(12,2) not null,
+  moneda             text not null default 'USD',
+  rsu                text,
+  actualizado_en     timestamptz not null default now()
+);
+
+-- 4. Preferencias laborales y personales (las responde y edita el empleado).
+create table preferencias (
+  empleado_id               uuid primary key references empleados on delete restrict,
+  razon_trabajar            text,
+  preferencias_laborales    text[] not null default '{}',  -- mínimo 3
+  aspectos_valoras          text[] not null default '{}',  -- mínimo 4
+  formas_de_ayudarte        text[] not null default '{}',  -- mínimo 4
+  dificultades              text[] not null default '{}',  -- mínimo 4
+  aspectos_que_molestan     text[] not null default '{}',  -- mínimo 4
+  sensibilidades            text[] not null default '{}',  -- mínimo 4
+  roles_identifican         text[] not null default '{}',  -- mínimo 5
+  aspectos_a_mejorar        text[] not null default '{}',  -- mínimo 4
+  pelicula                  text,
+  serie                     text,
+  caricatura                text,
+  deporte                   text,
+  equipo                    text,
+  jugador_o_personaje       text,
+  comida                    text,
+  mascotas                  text,
+  forma_de_elogio           text,
+  felicitar_cumpleanos      boolean,
+  alergias_o_disgustos      text,
+  completada                boolean not null default false,
+  actualizado_en            timestamptz not null default now(),
+  constraint minimos_al_completar check (
+    not completada or (
+      cardinality(preferencias_laborales) >= 3 and
+      cardinality(aspectos_valoras)       >= 4 and
+      cardinality(formas_de_ayudarte)     >= 4 and
+      cardinality(dificultades)           >= 4 and
+      cardinality(aspectos_que_molestan)  >= 4 and
+      cardinality(sensibilidades)         >= 4 and
+      cardinality(roles_identifican)      >= 5 and
+      cardinality(aspectos_a_mejorar)     >= 4
+    )
+  )
+);
+
+-- 5. Cédula, RIF y foto de perfil: los archivos viven en el bucket privado "documentos".
+-- Cada subida es una fila nueva; la app muestra la más reciente de cada tipo.
+create table documentos (
+  id           uuid primary key default gen_random_uuid(),
+  empleado_id  uuid not null references empleados on delete restrict,
+  tipo         text not null check (tipo in ('cedula', 'rif', 'foto_perfil')),
+  ruta         text not null,               -- {empleado_id}/cedula-1730000000000.jpg
+  subido_en    timestamptz not null default now()
+);
+
+-- 6. Solicitudes de cambio (datos básicos, financieros y cédula).
+create table solicitudes_cambio (
+  id               uuid primary key default gen_random_uuid(),
+  empleado_id      uuid not null references empleados on delete restrict,
+  campo            text not null,
+  valor_anterior   text,
+  valor_nuevo      text not null,
+  estado           estado_solicitud not null default 'pendiente',
+  motivo_rechazo   text,
+  resuelta_por     uuid references empleados,
+  creada_en        timestamptz not null default now(),
+  resuelta_en      timestamptz
+);
+
+-- 7. Auditoría: quién hizo qué y cuándo (altas, bajas, ediciones, aprobaciones).
+create table auditoria (
+  id           bigint generated always as identity primary key,
+  usuario_id   uuid,
+  accion       text not null,
+  tabla        text,
+  registro_id  uuid,
+  detalle      jsonb,
+  creada_en    timestamptz not null default now()
+);
+
+-- 8. Cola de avisos por correo (la envía una función del servidor).
+create table avisos_pendientes (
+  id           bigint generated always as identity primary key,
+  tipo         text not null,               -- 'preferencias_editadas', 'solicitud_nueva', ...
+  empleado_id  uuid references empleados,
+  enviado      boolean not null default false,
+  creado_en    timestamptz not null default now()
+);
+
+-- Funciones de apoyo -----------------------------------------------------
+
+create function es_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from empleados where id = auth.uid() and rol = 'admin' and activo
+  )
+$$;
+
+-- Primer inicio de sesión: el empleado completa sus datos una sola vez.
+-- Lo hace una función porque RLS no puede limitar columnas (así nadie
+-- podría cambiarse el rol, el cargo ni el estado).
+create function completar_perfil(
+  p_ci text, p_rif text, p_fecha_nacimiento date, p_correo_personal text,
+  p_telefono text, p_pais text, p_ciudad text
+) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update empleados
+     set ci = p_ci, rif = p_rif, fecha_nacimiento = p_fecha_nacimiento,
+         correo_personal = p_correo_personal, telefono = p_telefono,
+         pais = p_pais, ciudad = p_ciudad, perfil_completo = true
+   where id = auth.uid() and activo and not perfil_completo;
+  if not found then
+    raise exception 'El perfil ya fue completado; use una solicitud de cambio';
+  end if;
+  insert into auditoria (usuario_id, accion, tabla, registro_id)
+  values (auth.uid(), 'perfil_completado', 'empleados', auth.uid());
+end $$;
+
+-- Si editan preferencias ya respondidas, se encola un aviso para el admin.
+create function avisar_edicion_preferencias() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.completada then
+    insert into avisos_pendientes (tipo, empleado_id)
+    values ('preferencias_editadas', new.empleado_id);
+    insert into auditoria (usuario_id, accion, tabla, registro_id)
+    values (auth.uid(), 'preferencias_editadas', 'preferencias', new.empleado_id);
+  end if;
+  new.actualizado_en = now();
+  return new;
+end $$;
+
+-- Aprobar o rechazar una solicitud de cambio, en una sola transacción.
+-- El campo se valida contra una lista cerrada (nunca se arma SQL con texto libre).
+create function resolver_solicitud(p_id uuid, p_aprobar boolean, p_motivo text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  s solicitudes_cambio;
+  destino jsonb;
+  mapa constant jsonb := '{
+    "nombres": ["empleados","nombres"], "apellidos": ["empleados","apellidos"],
+    "ci": ["empleados","ci"], "rif": ["empleados","rif"], "fechaNacimiento": ["empleados","fecha_nacimiento"],
+    "correoPersonal": ["empleados","correo_personal"], "telefono": ["empleados","telefono"],
+    "pais": ["empleados","pais"], "ciudad": ["empleados","ciudad"],
+    "pmBanco": ["datos_financieros","pm_banco"], "pmTelefono": ["datos_financieros","pm_telefono"],
+    "pmCi": ["datos_financieros","pm_ci"], "cuentaBanco": ["datos_financieros","cuenta_banco"],
+    "cuentaNumero": ["datos_financieros","cuenta_numero"], "cuentaTipo": ["datos_financieros","cuenta_tipo"],
+    "otroMetodoPago": ["datos_financieros","otro_metodo_pago"]
+  }';
+begin
+  if not es_admin() then raise exception 'Solo administradores'; end if;
+  select * into s from solicitudes_cambio where id = p_id and estado = 'pendiente' for update;
+  if not found then raise exception 'Solicitud no disponible'; end if;
+
+  if p_aprobar then
+    destino := mapa -> s.campo;
+    if destino is null then raise exception 'Campo no permitido'; end if;
+    execute format('update %I set %I = %L where %I = %L',
+      destino ->> 0, destino ->> 1, s.valor_nuevo,
+      case when destino ->> 0 = 'empleados' then 'id' else 'empleado_id' end,
+      s.empleado_id);
+  end if;
+
+  update solicitudes_cambio
+     set estado = case when p_aprobar then 'aprobada'::estado_solicitud else 'rechazada'::estado_solicitud end,
+         motivo_rechazo = case when p_aprobar then null else p_motivo end,
+         resuelta_por = auth.uid(), resuelta_en = now()
+   where id = p_id;
+
+  insert into auditoria (usuario_id, accion, tabla, registro_id, detalle)
+  values (auth.uid(), case when p_aprobar then 'solicitud_aprobada' else 'solicitud_rechazada' end,
+          'solicitudes_cambio', p_id, jsonb_build_object('campo', s.campo));
+end $$;
+
+create trigger trg_preferencias_editadas
+  before update on preferencias
+  for each row execute function avisar_edicion_preferencias();
+
+-- Seguridad por fila (RLS) ------------------------------------------------
+
+alter table empleados          enable row level security;
+alter table datos_financieros  enable row level security;
+alter table compensacion       enable row level security;
+alter table preferencias       enable row level security;
+alter table documentos         enable row level security;
+alter table solicitudes_cambio enable row level security;
+alter table auditoria          enable row level security;
+alter table avisos_pendientes  enable row level security;
+
+-- Empleados: ver el propio perfil o todos si es admin. Editar: solo admin
+-- (el empleado usa completar_perfil o solicitudes de cambio).
+create policy emp_ver   on empleados for select using (id = auth.uid() or es_admin());
+create policy emp_admin on empleados for all    using (es_admin()) with check (es_admin());
+
+-- Datos financieros: el empleado ve y crea los suyos; cambiarlos es del admin.
+create policy fin_ver     on datos_financieros for select using (empleado_id = auth.uid() or es_admin());
+create policy fin_crear   on datos_financieros for insert with check (empleado_id = auth.uid());
+create policy fin_admin   on datos_financieros for all    using (es_admin()) with check (es_admin());
+
+-- Compensación: solo admin.
+create policy comp_admin on compensacion for all using (es_admin()) with check (es_admin());
+
+-- Preferencias: el empleado lee y edita las suyas; el admin solo lee.
+create policy pref_ver    on preferencias for select using (empleado_id = auth.uid() or es_admin());
+create policy pref_crear  on preferencias for insert with check (empleado_id = auth.uid());
+create policy pref_editar on preferencias for update using (empleado_id = auth.uid())
+                                                    with check (empleado_id = auth.uid());
+
+-- Documentos: el empleado sube su cédula y su foto (cada subida es una fila nueva);
+-- solo el admin puede modificar o borrar filas.
+create policy doc_ver    on documentos for select using (empleado_id = auth.uid() or es_admin());
+create policy doc_crear  on documentos for insert with check (empleado_id = auth.uid());
+create policy doc_admin  on documentos for all    using (es_admin()) with check (es_admin());
+
+-- Solicitudes: el empleado crea y ve las suyas; el admin las resuelve.
+create policy sol_ver    on solicitudes_cambio for select using (empleado_id = auth.uid() or es_admin());
+create policy sol_crear  on solicitudes_cambio for insert with check (empleado_id = auth.uid() and estado = 'pendiente');
+create policy sol_admin  on solicitudes_cambio for update using (es_admin()) with check (es_admin());
+
+-- Auditoría y avisos: solo lectura para admin (se escriben desde funciones).
+create policy aud_ver  on auditoria         for select using (es_admin());
+create policy avi_ver  on avisos_pendientes for select using (es_admin());
+
+-- Almacenamiento: bucket privado "documentos", carpeta por empleado.
+-- (Se crea desde Supabase: public = false.)
+-- create policy doc_obj_ver   on storage.objects for select
+--   using (bucket_id = 'documentos' and ((storage.foldername(name))[1] = auth.uid()::text or es_admin()));
+-- create policy doc_obj_subir on storage.objects for insert
+--   with check (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);

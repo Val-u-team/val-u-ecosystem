@@ -1,0 +1,65 @@
+// Alta de empleado: solo la puede ejecutar un administrador activo.
+// Crea el usuario de inicio de sesión, envía la invitación por correo y
+// registra la ficha base. Necesita la clave de servicio, por eso vive aquí
+// y nunca en el navegador.
+import { createClient } from 'npm:@supabase/supabase-js@2'
+
+const cabeceras = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const responder = (cuerpo: unknown, estado = 200) =>
+  new Response(JSON.stringify(cuerpo), {
+    status: estado,
+    headers: { ...cabeceras, 'Content-Type': 'application/json' },
+  })
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cabeceras })
+
+  const url = Deno.env.get('SUPABASE_URL')!
+  const llamante = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+  })
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+  const { data: usuario } = await llamante.auth.getUser()
+  if (!usuario.user) return responder({ error: 'No autenticado' }, 401)
+
+  const { data: quien } = await admin.from('empleados').select('rol, activo')
+    .eq('id', usuario.user.id).maybeSingle()
+  if (!quien || quien.rol !== 'admin' || !quien.activo) {
+    return responder({ error: 'Solo administradores' }, 403)
+  }
+
+  const d = await req.json()
+  const correo = String(d.correoCorporativo ?? '').trim().toLowerCase()
+  if (!correo || !d.nombres || !d.apellidos || !d.cargo || !d.fechaIngreso) {
+    return responder({ error: 'Faltan datos obligatorios' })
+  }
+  const rol = d.rol === 'admin' ? 'admin' : 'empleado'
+
+  const origen = req.headers.get('origin') ?? ''
+  const { data: invitado, error: errInvitar } = await admin.auth.admin.inviteUserByEmail(correo, {
+    redirectTo: `${origen}/nueva-clave`,
+  })
+  if (errInvitar || !invitado.user) {
+    return responder({ error: errInvitar?.message ?? 'No se pudo invitar al usuario' })
+  }
+
+  const { error: errFicha } = await admin.from('empleados').insert({
+    id: invitado.user.id, rol, nombres: d.nombres, apellidos: d.apellidos,
+    correo_corporativo: correo, cargo: d.cargo, fecha_ingreso: d.fechaIngreso,
+  })
+  if (errFicha) {
+    await admin.auth.admin.deleteUser(invitado.user.id)
+    return responder({ error: errFicha.message })
+  }
+
+  await admin.from('auditoria').insert({
+    usuario_id: usuario.user.id, accion: 'empleado_alta', tabla: 'empleados',
+    registro_id: invitado.user.id, detalle: { correo, rol },
+  })
+  return responder({ ok: true })
+})
