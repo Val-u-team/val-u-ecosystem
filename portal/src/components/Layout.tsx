@@ -52,12 +52,14 @@ export default function Layout() {
                 </NavLink>
                 <NavLink to="/dashboard">Dashboard</NavLink>
                 <NavLink to="/reclutamiento">Reclutamiento</NavLink>
+                <NavLink to="/pagos">Pagos</NavLink>
                 <NavLink to="/nuevo-empleado">Nuevo empleado</NavLink>
               </>
             )}
             <NavLink to="/perfil">Mi perfil</NavLink>
             <NavLink to="/preferencias">Mis preferencias</NavLink>
             <NavLink to="/vacaciones">Vacaciones</NavLink>
+            <NavLink to="/mis-pagos">Mis pagos</NavLink>
             {veEquipo && (
               <NavLink to="/equipo">
                 Equipo

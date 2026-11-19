@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Api, CambiosEmpleado } from './api'
 import { FINANCIEROS_VACIOS, PREFERENCIAS_VACIAS, valorActual } from './campos'
+import { errorDeArchivoPago, errorDePago } from './pagos'
 import { esVisible, respuestasVisibles, slugDe } from './reclutamiento'
+import { hoyISO } from './vacaciones'
 import type {
-  Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
-  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, Postulacion, Preferencias,
+  Compensacion, DatosAlta, DatosPrimerIngreso, DocumentoPago, Empleado, FichaAdmin,
+  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, Pago, Postulacion, Preferencias,
   Solicitud, SolicitudVacaciones,
 } from '../types'
 
@@ -141,6 +143,43 @@ export function crearSupabaseApi(): Api {
       .eq('slug', slug).eq('estado', 'publicado').maybeSingle()
     fallo(error)
     return data ? aFormulario(data as Fila) : null
+  }
+
+  // Enlaces temporales (5 min) para ver y descargar archivos de un bucket privado, en dos llamadas en bloque.
+  const firmarRutas = async (bucket: string, rutas: string[]) => {
+    const urls = new Map<string, { ver: string; descarga: string }>()
+    if (rutas.length === 0) return urls
+    const almacen = sb.storage.from(bucket)
+    const [ver, descarga] = await Promise.all([
+      almacen.createSignedUrls(rutas, 300),
+      almacen.createSignedUrls(rutas, 300, { download: true }),
+    ])
+    for (const v of ver.data ?? []) {
+      if (v.path && v.signedUrl) urls.set(v.path, { ver: v.signedUrl, descarga: v.signedUrl })
+    }
+    for (const d of descarga.data ?? []) {
+      const previo = d.path ? urls.get(d.path) : undefined
+      if (previo && d.signedUrl) previo.descarga = d.signedUrl
+    }
+    return urls
+  }
+
+  const rutasDePagos = (filas: Fila[]) =>
+    filas.flatMap((f) => [f.factura_ruta, f.retencion_ruta]).filter((r): r is string => typeof r === 'string' && r !== '')
+
+  const aPago = (f: Fila, urls: Map<string, { ver: string; descarga: string }>): Pago => {
+    const documento = (ruta: unknown, nombre: unknown): DocumentoPago | null => {
+      if (typeof ruta !== 'string' || !ruta) return null
+      const u = urls.get(ruta)
+      return { nombre: String(nombre ?? ''), ver: u?.ver ?? '', descarga: u?.descarga ?? '' }
+    }
+    return {
+      id: f.id as string, empleadoId: f.empleado_id as string, periodo: String(f.periodo).slice(0, 10),
+      montoBase: Number(f.monto_base ?? 0), bono: Number(f.bono ?? 0), conceptoBono: (f.concepto_bono as string | null) ?? '',
+      total: Number(f.total ?? 0), moneda: (f.moneda as string | null) ?? 'USD', fechaPago: (f.fecha_pago as string | null) ?? '',
+      estado: f.estado as Pago['estado'], factura: documento(f.factura_ruta, f.factura_nombre),
+      retencion: documento(f.retencion_ruta, f.retencion_nombre), avisoEnviadoEn: (f.aviso_enviado_en as string | null) ?? '',
+    }
   }
 
   return {
@@ -373,6 +412,67 @@ export function crearSupabaseApi(): Api {
 
     async actualizarPostulacion(id, estado, notas) {
       const { error } = await sb.from('postulaciones').update({ estado, notas: notas.trim() || null }).eq('id', id)
+      fallo(error)
+    },
+
+    async misPagos() {
+      // La seguridad por fila solo entrega a cada persona sus pagos ya marcados como pagados.
+      const { data, error } = await sb.from('pagos').select('*')
+        .eq('empleado_id', await miId()).order('periodo', { ascending: false })
+      fallo(error)
+      const filas = (data ?? []) as Fila[]
+      const urls = await firmarRutas('pagos', rutasDePagos(filas))
+      return filas.map((f) => aPago(f, urls))
+    },
+
+    async pagosDelMes(periodo) {
+      const [emp, pag] = await Promise.all([
+        sb.from('empleados').select('*').eq('activo', true).order('apellidos'),
+        sb.from('pagos').select('*').eq('periodo', periodo),
+      ])
+      fallo(emp.error); fallo(pag.error)
+      const filas = (pag.data ?? []) as Fila[]
+      const urls = await firmarRutas('pagos', rutasDePagos(filas))
+      return ((emp.data ?? []) as Fila[]).map((f) => {
+        const empleado = camel<Empleado>(f)
+        const fila = filas.find((p) => p.empleado_id === empleado.id)
+        return { empleado, pago: fila ? aPago(fila, urls) : null }
+      })
+    },
+
+    async guardarPago(b, factura, retencion) {
+      const problema = errorDePago(b)
+      if (problema) throw new Error(problema)
+      for (const f of [factura, retencion]) {
+        const mal = f ? errorDeArchivoPago(f) : ''
+        if (mal) throw new Error(mal)
+      }
+      const subir = async (archivo: File, tipo: 'factura' | 'retencion') => {
+        const ext = archivo.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin'
+        const ruta = `${b.empleadoId}/${b.periodo.slice(0, 7)}/${tipo}-${Date.now()}.${ext}`
+        const subida = await sb.storage.from('pagos').upload(ruta, archivo, { upsert: false })
+        fallo(subida.error)
+        return ruta
+      }
+      const campos: Fila = {
+        empleado_id: b.empleadoId, periodo: b.periodo, monto_base: b.montoBase, bono: b.bono,
+        concepto_bono: b.bono > 0 ? b.conceptoBono.trim() : null, moneda: b.moneda.trim().toUpperCase(),
+        estado: b.estado, fecha_pago: b.fechaPago || (b.estado === 'pagado' ? hoyISO() : null),
+      }
+      if (factura) { campos.factura_ruta = await subir(factura, 'factura'); campos.factura_nombre = factura.name }
+      if (retencion) { campos.retencion_ruta = await subir(retencion, 'retencion'); campos.retencion_nombre = retencion.name }
+      const { error } = await sb.from('pagos').upsert(campos, { onConflict: 'empleado_id,periodo' })
+      fallo(error)
+    },
+
+    async prepararMesDePagos(periodo) {
+      const { data, error } = await sb.rpc('preparar_pagos_mes', { p_periodo: periodo })
+      fallo(error)
+      return Number(data ?? 0)
+    },
+
+    async enviarAvisoPago(id) {
+      const { error } = await sb.rpc('avisar_pago', { p_id: id })
       fallo(error)
     },
 

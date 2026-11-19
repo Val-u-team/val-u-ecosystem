@@ -192,6 +192,31 @@ create table postulaciones (
   creada_en      timestamptz not null default now()
 );
 
+-- 11. Pagos: un registro por persona y por mes (el período es el primer día del mes).
+-- La factura y el comprobante de retención viven en el bucket privado "pagos"; aquí solo van las rutas.
+create table pagos (
+  id                uuid primary key default gen_random_uuid(),
+  empleado_id       uuid not null references empleados on delete restrict,
+  periodo           date not null check (periodo = date_trunc('month', periodo)::date),
+  monto_base        numeric(12,2) not null default 0 check (monto_base >= 0),
+  bono              numeric(12,2) not null default 0 check (bono >= 0),
+  concepto_bono     text check (concepto_bono is null or length(concepto_bono) <= 200),
+  total             numeric(12,2) generated always as (monto_base + bono) stored,
+  moneda            text not null default 'USD' check (moneda ~ '^[A-Z]{3}$'),
+  estado            text not null default 'pendiente' check (estado in ('pendiente', 'pagado')),
+  fecha_pago        date,
+  factura_ruta      text,
+  factura_nombre    text,
+  retencion_ruta    text,
+  retencion_nombre  text,
+  aviso_enviado_en  timestamptz,
+  creado_por        uuid references empleados,
+  creado_en         timestamptz not null default now(),
+  actualizado_en    timestamptz not null default now(),
+  unique (empleado_id, periodo),
+  check (bono = 0 or concepto_bono is not null)
+);
+
 -- Índices. Postgres indexa las claves primarias y únicas, pero NO las claves foráneas:
 -- estos cubren las búsquedas que hace la app (por empleado, por formulario, por estado).
 create index idx_empleados_supervisor      on empleados (supervisor_id);
@@ -204,6 +229,7 @@ create index idx_formularios_estado        on formularios_reclutamiento (estado)
 create index idx_postulaciones_formulario  on postulaciones (formulario_id, creada_en desc);
 create index idx_avisos_sin_enviar         on avisos_pendientes (creado_en) where not enviado;
 create index idx_auditoria_registro        on auditoria (registro_id, creada_en desc);
+create index idx_pagos_periodo             on pagos (periodo, empleado_id);
 
 -- Funciones de apoyo -----------------------------------------------------
 
@@ -351,6 +377,74 @@ begin
   values (auth.uid(), 'postulacion_invitada', 'postulaciones', p_id);
 end $$;
 
+-- Pagos: valores automáticos y registro de auditoría. Cada alta o cambio de un pago (montos, estado,
+-- documentos) queda en "auditoria" con quién lo hizo.
+create function preparar_pago() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.actualizado_en := now();
+  if tg_op = 'INSERT' then new.creado_por := coalesce(new.creado_por, auth.uid()); end if;
+  if new.estado = 'pagado' and new.fecha_pago is null then new.fecha_pago := current_date; end if;
+  return new;
+end $$;
+
+create trigger trg_preparar_pago
+  before insert or update on pagos
+  for each row execute function preparar_pago();
+
+create function auditar_pago() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into auditoria (usuario_id, accion, tabla, registro_id, detalle)
+  values (auth.uid(), case tg_op when 'INSERT' then 'pago_creado' else 'pago_editado' end, 'pagos', new.id,
+          jsonb_build_object('empleado_id', new.empleado_id, 'periodo', new.periodo,
+                             'total', new.total, 'estado', new.estado));
+  return new;
+end $$;
+
+create trigger trg_auditar_pago
+  after insert or update on pagos
+  for each row execute function auditar_pago();
+
+-- "Preparar mes": crea un pago pendiente por cada persona activa que aún no lo tenga, con el monto del
+-- mes anterior o, si no hay, el de su compensación mensual. Devuelve cuántos creó.
+create function preparar_pagos_mes(p_periodo date) returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  creados integer;
+begin
+  if not es_admin() then raise exception 'Solo administradores'; end if;
+  if p_periodo <> date_trunc('month', p_periodo)::date then
+    raise exception 'El período debe ser el primer día del mes';
+  end if;
+  insert into pagos (empleado_id, periodo, monto_base, moneda, creado_por)
+  select e.id, p_periodo,
+         coalesce(ant.monto_base, case when c.tipo = 'mensual' then c.monto else 0 end, 0),
+         coalesce(ant.moneda, c.moneda, 'USD'), auth.uid()
+    from empleados e
+    left join pagos ant on ant.empleado_id = e.id and ant.periodo = (p_periodo - interval '1 month')::date
+    left join compensacion c on c.empleado_id = e.id
+   where e.activo
+     and not exists (select 1 from pagos x where x.empleado_id = e.id and x.periodo = p_periodo);
+  get diagnostics creados = row_count;
+  return creados;
+end $$;
+
+-- Registra el aviso de pago (el correo estándar al correo corporativo, con enlace a "Mis pagos").
+-- El envío real depende del servicio de correo.
+create function avisar_pago(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  p pagos;
+begin
+  if not es_admin() then raise exception 'Solo administradores'; end if;
+  select * into p from pagos where id = p_id for update;
+  if not found then raise exception 'Pago no encontrado'; end if;
+  if p.estado <> 'pagado' then raise exception 'Solo se avisa de pagos ya marcados como pagados'; end if;
+  update pagos set aviso_enviado_en = now() where id = p_id;
+  insert into avisos_pendientes (tipo, empleado_id, referencia_id) values ('pago_disponible', p.empleado_id, p_id);
+end $$;
+
 -- Primer inicio de sesión: el empleado completa sus datos una sola vez.
 -- Lo hace una función porque RLS no puede limitar columnas (así nadie
 -- podría cambiarse el rol, el cargo ni el estado).
@@ -446,6 +540,7 @@ alter table avisos_pendientes  enable row level security;
 alter table vacaciones_solicitudes enable row level security;
 alter table formularios_reclutamiento enable row level security;
 alter table postulaciones enable row level security;
+alter table pagos enable row level security;
 
 -- Empleados: ver el propio perfil o todos si es admin. Editar: solo admin
 -- (el empleado usa completar_perfil o solicitudes de cambio).
@@ -495,9 +590,26 @@ create policy post_enviar  on postulaciones for insert to anon, authenticated
 create policy post_admin   on postulaciones for all to authenticated
   using (es_admin()) with check (es_admin());
 
+-- Pagos: cada persona ve SOLO sus pagos ya marcados como pagados (los borradores y pendientes no);
+-- el administrador gestiona todo.
+create policy pagos_propios on pagos for select
+  using (empleado_id = auth.uid() and estado = 'pagado');
+create policy pagos_admin   on pagos for all
+  using (es_admin()) with check (es_admin());
+
 -- Auditoría y avisos: solo lectura para admin (se escriben desde funciones).
 create policy aud_ver  on auditoria         for select using (es_admin());
 create policy avi_ver  on avisos_pendientes for select using (es_admin());
+
+-- Almacenamiento de pagos: bucket privado "pagos" (public = false), 5 MB por archivo y solo
+-- application/pdf, image/jpeg, image/png, image/webp. Ruta: {empleado_id}/{AAAA-MM}/{tipo}-{marca}.{ext}.
+-- Solo el administrador sube; la persona descarga únicamente los documentos de SUS pagos ya pagados.
+-- create policy pagos_obj_admin   on storage.objects for all to authenticated
+--   using (bucket_id = 'pagos' and es_admin()) with check (bucket_id = 'pagos' and es_admin());
+-- create policy pagos_obj_propios on storage.objects for select to authenticated
+--   using (bucket_id = 'pagos' and (storage.foldername(name))[1] = auth.uid()::text
+--          and exists (select 1 from pagos p where p.empleado_id = auth.uid() and p.estado = 'pagado'
+--                      and name in (p.factura_ruta, p.retencion_ruta)));
 
 -- Almacenamiento de postulaciones: bucket privado "postulaciones" (public = false), con límite de
 -- 5 MB por archivo y solo application/pdf, image/jpeg, image/png, image/webp (se configura al crearlo).

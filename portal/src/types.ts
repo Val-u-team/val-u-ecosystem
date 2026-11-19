@@ -104,6 +104,42 @@ export interface Postulacion {
   versionPrivacidad: string
 }
 
+export type EstadoPago = 'pendiente' | 'pagado'
+
+export interface DocumentoPago {
+  nombre: string
+  ver: string
+  descarga: string
+}
+
+// Un pago es un registro por persona y por mes. El período va como AAAA-MM-01.
+export interface Pago {
+  id: string
+  empleadoId: string
+  periodo: string
+  montoBase: number
+  bono: number
+  conceptoBono: string
+  total: number
+  moneda: string
+  fechaPago: string
+  estado: EstadoPago
+  factura: DocumentoPago | null
+  retencion: DocumentoPago | null
+  avisoEnviadoEn: string
+}
+
+export interface BorradorPago {
+  empleadoId: string
+  periodo: string
+  montoBase: number
+  bono: number
+  conceptoBono: string
+  moneda: string
+  fechaPago: string
+  estado: EstadoPago
+}
+
 export interface MiembroEquipo {
   id: string
   nombre: string

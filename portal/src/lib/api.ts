@@ -1,5 +1,5 @@
 import type {
-  BorradorFormulario, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, EstadoFormulario,
+  BorradorFormulario, BorradorPago, Compensacion, Pago, DatosAlta, DatosPrimerIngreso, Empleado, EstadoFormulario,
   EstadoPostulacion, FichaAdmin, FichaCompleta, FormularioReclutamiento, MiembroEquipo, Postulacion,
   Preferencias, Respuestas, Solicitud, SolicitudVacaciones,
 } from '../types'
@@ -48,6 +48,15 @@ export interface Api {
   actualizarPostulacion(id: string, estado: EstadoPostulacion, notas: string): Promise<void>
   // Envía al candidato el enlace de agenda del formulario (Calendly) para que elija día y hora.
   invitarEntrevista(postulacionId: string): Promise<void>
+
+  // Pagos: cada persona ve los suyos (solo los ya pagados)
+  misPagos(): Promise<Pago[]>
+
+  // Pagos: administración
+  pagosDelMes(periodo: string): Promise<{ empleado: Empleado; pago: Pago | null }[]>
+  guardarPago(borrador: BorradorPago, factura: File | null, retencion: File | null): Promise<void>
+  prepararMesDePagos(periodo: string): Promise<number>
+  enviarAvisoPago(id: string): Promise<void>
 
   // Solo administrador
   listarEmpleados(): Promise<Empleado[]>

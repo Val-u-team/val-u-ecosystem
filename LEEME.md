@@ -26,7 +26,7 @@ ficticios guardados en el navegador. Cuentas de prueba (cualquier contraseña):
 ## Pasar a producción
 
 1. Crear el proyecto en Supabase a nombre de Val-u (plan gratuito para desarrollar; Pro para uso real, por los respaldos).
-2. Ejecutar `esquema_base_de_datos.sql` en el editor SQL y crear los buckets privados `documentos` (cédulas, RIF y fotos de perfil) y `postulaciones` (CV y fotos de candidatos; límite de 5 MB y solo PDF o imágenes) (con sus políticas, que están comentadas al final del archivo).
+2. Ejecutar `esquema_base_de_datos.sql` en el editor SQL y crear los buckets privados `documentos` (cédulas, RIF y fotos de perfil) `postulaciones` (CV y fotos de candidatos) y `pagos` (facturas y comprobantes de retención); en todos, límite de 5 MB y solo PDF o imágenes (con sus políticas, que están comentadas al final del archivo).
 3. Crear el primer administrador a mano: usuario en Authentication y una fila en `empleados` con `rol = 'admin'`.
 4. Desplegar la función `crear-empleado` y configurar el correo SMTP (por ejemplo Resend) con `myval-u.com`.
 5. Copiar `portal/.env.example` a `portal/.env` con la URL y la clave anónima del proyecto.
@@ -67,6 +67,19 @@ ese mismo panel ofrece **Escribirle desde mi correo**, que abre un mensaje ya re
 - En la demostración, el formulario público y las postulaciones viven en el mismo navegador, así que se puede probar de punta a punta.
 - Pendiente para producción: protección contra envíos automáticos (Cloudflare Turnstile; hoy solo hay un campo señuelo),
   correos reales al administrador y a la persona (cola `avisos_pendientes`), y validar las respuestas también en el servidor.
+
+## Pagos
+
+El administrador lleva el control mensual en **Pagos**: un registro por persona y por mes (monto base, bono con su concepto,
+total, moneda, estado pendiente o pagado, fecha) más la **factura** y el **comprobante de retención** (PDF o imagen, 5 MB).
+
+- **Preparar mes** crea un pago pendiente por persona activa con el monto del mes anterior (o su compensación mensual).
+- Cada persona ve en **Mis pagos** solo lo que ya está marcado como pagado y descarga sus documentos con su sesión.
+- **Enviar aviso** (individual o a todos) registra el correo estándar al **correo corporativo**. El correo NO lleva archivos:
+  remite a Mis pagos. Mientras no exista el servicio de correo, cada pago ofrece "escribirle desde mi correo" con el mensaje redactado.
+- Cada alta o cambio de un pago queda en la tabla de auditoría (en el servidor real). Bucket privado `pagos` (ver el SQL).
+- Límites actuales: no calcula pagos por horas (el monto se escribe a mano) ni genera facturas o retenciones; las retenciones
+  y facturas son un tema tributario: conviene validarlo con quien lleve la contabilidad.
 
 ## Seguridad, legal y velocidad: estado (auditoría del 19 nov)
 

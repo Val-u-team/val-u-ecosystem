@@ -6,14 +6,18 @@ import {
 import { aFecha, contarHabiles, hoyISO, sumarDias, validarSolicitud } from './vacaciones'
 import { esVisible, preguntasPorDefecto, respuestasVisibles, slugDe, validarPostulacion } from './reclutamiento'
 import { VERSION_PRIVACIDAD } from './privacidad'
+import { errorDeArchivoPago, errorDePago, mesAnterior, periodoActual } from './pagos'
 import type {
-  Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
-  FichaCompleta, Financieros, FormularioReclutamiento, Postulacion, Preferencias, Solicitud,
+  BorradorPago, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
+  FichaCompleta, Financieros, FormularioReclutamiento, Pago, Postulacion, Preferencias, Solicitud,
   SolicitudVacaciones,
 } from '../types'
 
 // En el estado se guardan solo los nombres de archivo; el contenido va aparte (ver "archivos").
 type PostulacionGuardada = Omit<Postulacion, 'archivos'> & { archivos: Record<string, string> }
+type PagoGuardado = Omit<Pago, 'factura' | 'retencion' | 'total'> & { factura: string; retencion: string }
+
+const redondear = (n: number) => Math.round(n * 100) / 100
 
 interface Registro {
   empleado: Empleado
@@ -28,10 +32,11 @@ interface Estado {
   vacaciones: SolicitudVacaciones[]
   formularios: FormularioReclutamiento[]
   postulaciones: PostulacionGuardada[]
+  pagos: PagoGuardado[]
 }
 
 // Al cambiar la forma de los datos de demostración se sube la versión y se siembran de nuevo.
-const CLAVE_ESTADO = 'valu-demo-estado-v5'
+const CLAVE_ESTADO = 'valu-demo-estado-v6'
 const CLAVE_SESION = 'valu-demo-sesion'
 // Archivos de la demostración: clave "{id}:cedula", "{id}:rif" o "{id}:foto".
 // Se guardan como data URL en el navegador para que sobrevivan al recargar la página.
@@ -197,7 +202,17 @@ function sembrar(): Estado {
     vacacionDemo('demo-vac-1', por(4), lunesDesde(sumarDias(hoyTexto, 30)), 'pendiente', 'Viaje familiar'),
     vacacionDemo('demo-vac-2', por(6), lunesDesde(sumarDias(hoyTexto, 60)), 'aprobada', ''),
   ]
-  return { registros, solicitudes: [], vacaciones, ...reclutamientoDemo() }
+  // Pagos del mes anterior, ya pagados y sin documentos, para ver la pantalla con historial.
+  const anterior = mesAnterior(periodoActual(hoy))
+  const pagos: PagoGuardado[] = registros
+    .filter((r) => r.empleado.perfilCompleto && r.empleado.rol === 'empleado')
+    .map((r, i) => ({
+      id: `demo-pago-${i + 1}`, empleadoId: r.empleado.id, periodo: anterior, montoBase: 800 + i * 50,
+      bono: i === 0 ? 100 : 0, conceptoBono: i === 0 ? 'Bono de desempeño' : '', moneda: 'USD',
+      fechaPago: `${anterior.slice(0, 8)}28`, estado: 'pagado' as const, factura: '', retencion: '',
+      avisoEnviadoEn: '',
+    }))
+  return { registros, solicitudes: [], vacaciones, ...reclutamientoDemo(), pagos }
 }
 
 function leer(): Estado {
@@ -229,6 +244,17 @@ export function crearDemoApi(): Api {
   }
   const exigirAdmin = (e: Estado) => {
     if (buscar(e, usuarioId()).empleado.rol !== 'admin') throw new Error('Solo administradores')
+  }
+  const aPago = (p: PagoGuardado): Pago => {
+    const documento = (tipo: 'factura' | 'retencion') => {
+      const nombre = p[tipo]
+      if (!nombre) return null
+      const url = archivos.get(`pago:${p.id}:${tipo}`) ?? ''
+      return { nombre, ver: url, descarga: url }
+    }
+    return {
+      ...p, total: redondear(p.montoBase + p.bono), factura: documento('factura'), retencion: documento('retencion'),
+    }
   }
   const fichaDe = (r: Registro): FichaCompleta => ({
     empleado: r.empleado, financieros: r.financieros, preferencias: r.preferencias,
@@ -492,6 +518,86 @@ export function crearDemoApi(): Api {
       if (!p) throw new Error('Postulación no encontrada')
       p.estado = estado
       p.notas = notas
+      guardar(e)
+    },
+
+    async misPagos() {
+      const yo = usuarioId()
+      // Quien cobra solo ve lo que ya está pagado; los borradores de la administración no se ven.
+      return leer().pagos
+        .filter((p) => p.empleadoId === yo && p.estado === 'pagado')
+        .sort((a, b) => b.periodo.localeCompare(a.periodo))
+        .map(aPago)
+    },
+
+    async pagosDelMes(periodo) {
+      const e = leer()
+      exigirAdmin(e)
+      return e.registros
+        .filter((r) => r.empleado.activo)
+        .map((r) => {
+          const p = e.pagos.find((x) => x.empleadoId === r.empleado.id && x.periodo === periodo)
+          return { empleado: r.empleado, pago: p ? aPago(p) : null }
+        })
+        .sort((a, b) => a.empleado.apellidos.localeCompare(b.empleado.apellidos))
+    },
+
+    async guardarPago(b: BorradorPago, factura, retencion) {
+      const e = leer()
+      exigirAdmin(e)
+      const error = errorDePago(b)
+      if (error) throw new Error(error)
+      for (const f of [factura, retencion]) {
+        const problema = f ? errorDeArchivoPago(f) : ''
+        if (problema) throw new Error(problema)
+      }
+      buscar(e, b.empleadoId)
+      let p = e.pagos.find((x) => x.empleadoId === b.empleadoId && x.periodo === b.periodo)
+      if (!p) {
+        p = {
+          id: crypto.randomUUID(), empleadoId: b.empleadoId, periodo: b.periodo, montoBase: 0, bono: 0,
+          conceptoBono: '', moneda: 'USD', fechaPago: '', estado: 'pendiente', factura: '', retencion: '',
+          avisoEnviadoEn: '',
+        }
+        e.pagos.push(p)
+      }
+      Object.assign(p, {
+        montoBase: redondear(b.montoBase), bono: redondear(b.bono), conceptoBono: b.bono > 0 ? b.conceptoBono.trim() : '',
+        moneda: b.moneda.trim().toUpperCase(), estado: b.estado,
+        fechaPago: b.estado === 'pagado' ? (b.fechaPago || hoyISO()) : b.fechaPago,
+      })
+      if (factura) { await guardarEn(`pago:${p.id}:factura`, factura); p.factura = factura.name }
+      if (retencion) { await guardarEn(`pago:${p.id}:retencion`, retencion); p.retencion = retencion.name }
+      guardar(e)
+    },
+
+    async prepararMesDePagos(periodo) {
+      const e = leer()
+      exigirAdmin(e)
+      const previo = mesAnterior(periodo)
+      let creados = 0
+      for (const r of e.registros.filter((x) => x.empleado.activo)) {
+        if (e.pagos.some((x) => x.empleadoId === r.empleado.id && x.periodo === periodo)) continue
+        const ultimo = e.pagos.find((x) => x.empleadoId === r.empleado.id && x.periodo === previo)
+        const base = ultimo?.montoBase ?? (r.compensacion?.tipo === 'mensual' ? r.compensacion.monto : 0)
+        e.pagos.push({
+          id: crypto.randomUUID(), empleadoId: r.empleado.id, periodo, montoBase: base, bono: 0, conceptoBono: '',
+          moneda: ultimo?.moneda ?? r.compensacion?.moneda ?? 'USD', fechaPago: '', estado: 'pendiente',
+          factura: '', retencion: '', avisoEnviadoEn: '',
+        })
+        creados += 1
+      }
+      guardar(e)
+      return creados
+    },
+
+    async enviarAvisoPago(id) {
+      const e = leer()
+      exigirAdmin(e)
+      const p = e.pagos.find((x) => x.id === id)
+      if (!p) throw new Error('Pago no encontrado')
+      if (p.estado !== 'pagado') throw new Error('Solo se avisa de pagos ya marcados como pagados')
+      p.avisoEnviadoEn = new Date().toISOString()
       guardar(e)
     },
 
