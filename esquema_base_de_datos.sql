@@ -247,10 +247,12 @@ language sql stable security definer set search_path = public as $$
      and exists (select 1 from empleados where id = p_empleado and supervisor_id = auth.uid())
 $$;
 
--- Datos mínimos de las personas que supervisa quien llama (no expone el resto de la ficha).
-create function mi_equipo() returns table (id uuid, nombres text, apellidos text, cargo text)
+-- Datos mínimos de las personas que supervisa quien llama: nombre, cargo, teléfono y correo corporativo.
+-- No expone el resto de la ficha (CI, RIF, datos de pago, salario).
+create function mi_equipo()
+returns table (id uuid, nombres text, apellidos text, cargo text, telefono text, correo_corporativo text)
 language sql stable security definer set search_path = public as $$
-  select e.id, e.nombres, e.apellidos, e.cargo
+  select e.id, e.nombres, e.apellidos, e.cargo, e.telefono, e.correo_corporativo
     from empleados e
    where e.supervisor_id = auth.uid() and e.activo
      and exists (select 1 from empleados yo where yo.id = auth.uid() and yo.activo)

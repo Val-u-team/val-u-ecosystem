@@ -44,6 +44,8 @@ export type EstadoPostulacion = 'nueva' | 'en_proceso' | 'entrevista' | 'descart
 export type TipoPregunta =
   | 'texto' | 'texto_largo' | 'correo' | 'telefono' | 'numero'
   | 'etiquetas' | 'si_no' | 'opciones' | 'archivo' | 'imagen'
+  // Monto más su periodicidad (mensual o por hora), en una misma pregunta.
+  | 'salario'
 
 // Todas las respuestas viajan como texto: 'si' o 'no', etiquetas separadas por coma, etc.
 export type Respuestas = Record<string, string>
@@ -140,10 +142,18 @@ export interface BorradorPago {
   estado: EstadoPago
 }
 
+// Lo que el administrador necesita para hacerle un pago a una persona.
+export interface DatosParaPagar {
+  empleado: Empleado
+  financieros: Financieros
+}
+
 export interface MiembroEquipo {
   id: string
   nombre: string
   cargo: string
+  telefono: string
+  correo: string
 }
 
 export interface Financieros {

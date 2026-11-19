@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth'
 import { descargarCsv } from '../../lib/utiles'
-import { ESTADOS_POSTULACION, esVisible, etiquetaDe, etiquetasDe, mensajeInvitacion } from '../../lib/reclutamiento'
+import {
+  ESTADOS_POSTULACION, esVisible, etiquetaDe, etiquetasDe, mensajeInvitacion, textoDeRespuesta,
+} from '../../lib/reclutamiento'
 import type { EstadoPostulacion, FormularioReclutamiento, Postulacion, Pregunta } from '../../types'
 
 const CLASE_ESTADO: Record<EstadoPostulacion, string> = {
@@ -27,6 +29,9 @@ function Respuesta({ p, post }: { p: Pregunta; post: Postulacion }) {
   if (p.tipo === 'si_no') {
     const detalle = post.respuestas[`${p.id}__texto`]
     return <>{valor === 'si' ? 'Sí' : 'No'}{detalle ? ` — ${detalle}` : ''}</>
+  }
+  if (p.tipo === 'salario') {
+    return <>{valor} · {post.respuestas[`${p.id}__periodo`] === 'hora' ? 'por hora' : 'mensual'}</>
   }
   return <>{valor}</>
 }
@@ -99,11 +104,7 @@ export default function Postulaciones() {
       ['Fecha', 'Estado', ...preguntas.map((p) => p.etiqueta), 'Notas'],
       ...lista.map((p) => [
         new Date(p.creadaEn).toLocaleDateString('es'), etiquetaDe(ESTADOS_POSTULACION, p.estado),
-        ...preguntas.map((q) => {
-          const v = p.respuestas[q.id] ?? ''
-          const detalle = p.respuestas[`${q.id}__texto`]
-          return q.tipo === 'si_no' && v ? `${v === 'si' ? 'Sí' : 'No'}${detalle ? ` — ${detalle}` : ''}` : v
-        }),
+        ...preguntas.map((q) => textoDeRespuesta(q, p.respuestas)),
         p.notas,
       ]),
     ]

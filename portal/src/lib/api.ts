@@ -1,5 +1,5 @@
 import type {
-  BorradorFormulario, BorradorPago, Compensacion, Pago, DatosAlta, DatosPrimerIngreso, Empleado, EstadoFormulario,
+  BorradorFormulario, BorradorPago, Compensacion, DatosParaPagar, Pago, DatosAlta, DatosPrimerIngreso, Empleado, EstadoFormulario,
   EstadoPostulacion, FichaAdmin, FichaCompleta, FormularioReclutamiento, MiembroEquipo, Postulacion,
   Preferencias, Respuestas, Solicitud, SolicitudVacaciones,
 } from '../types'
@@ -54,6 +54,7 @@ export interface Api {
 
   // Pagos: administración
   pagosDelMes(periodo: string): Promise<{ empleado: Empleado; pago: Pago | null }[]>
+  datosDePago(empleadoId: string): Promise<DatosParaPagar>
   guardarPago(borrador: BorradorPago, factura: File | null, retencion: File | null): Promise<void>
   prepararMesDePagos(periodo: string): Promise<number>
   enviarAvisoPago(id: string): Promise<void>

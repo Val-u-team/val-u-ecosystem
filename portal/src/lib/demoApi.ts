@@ -36,7 +36,7 @@ interface Estado {
 }
 
 // Al cambiar la forma de los datos de demostración se sube la versión y se siembran de nuevo.
-const CLAVE_ESTADO = 'valu-demo-estado-v6'
+const CLAVE_ESTADO = 'valu-demo-estado-v7'
 const CLAVE_SESION = 'valu-demo-sesion'
 // Archivos de la demostración: clave "{id}:cedula", "{id}:rif" o "{id}:foto".
 // Se guardan como data URL en el navegador para que sobrevivan al recargar la página.
@@ -93,7 +93,7 @@ function reclutamientoDemo(): Pick<Estado, 'formularios' | 'postulaciones'> {
         correo: 'camila.rojas@correo.demo', nombre: 'Camila Rojas', hab_tecnicas: 'Figma, Illustrator, Photoshop',
         hab_interpersonales: 'Comunicación, Trabajo en equipo', telefono: '+58 414 555 0101', recomendado: 'si',
         recomendado__texto: 'Elena Prueba', ciudad: 'Valencia', computadora: 'si', tiene_telefono: 'si',
-        internet: 'Fibra óptica', expectativa: '900', expectativa_tipo: 'Mensual',
+        internet: 'Fibra óptica', expectativa: '900', expectativa__periodo: 'mensual',
       },
     },
     {
@@ -101,7 +101,7 @@ function reclutamientoDemo(): Pick<Estado, 'formularios' | 'postulaciones'> {
       respuestas: {
         correo: 'diego.fernandez@correo.demo', nombre: 'Diego Fernández', hab_tecnicas: 'Photoshop, After Effects',
         hab_interpersonales: 'Liderazgo', telefono: '+58 412 555 0202', recomendado: 'no', ciudad: 'Maracaibo',
-        computadora: 'no', tiene_telefono: 'si', internet: 'Fibra aérea', expectativa: '700', expectativa_tipo: 'Por hora',
+        computadora: 'no', tiene_telefono: 'si', internet: 'Fibra aérea', expectativa: '700', expectativa__periodo: 'hora',
       },
     },
   ]
@@ -185,7 +185,11 @@ function sembrar(): Estado {
   const registros: Registro[] = personas.map((e, i) => ({
     empleado: e,
     financieros: e.perfilCompleto
-      ? { ...FINANCIEROS_VACIOS, pmBanco: 'Banco Demo', pmTelefono: e.telefono, pmCi: e.ci }
+      ? {
+        ...FINANCIEROS_VACIOS, pmBanco: 'Banco Demo', pmTelefono: e.telefono, pmCi: e.ci,
+        // Números de cuenta ficticios, solo para ver la pantalla de pagos con datos.
+        ...(i % 2 === 0 ? {} : { cuentaBanco: 'Banco Ejemplo', cuentaNumero: `0000-0000-0${i}-0000000000`, cuentaTipo: 'Corriente' }),
+      }
       : { ...FINANCIEROS_VACIOS },
     preferencias: e.perfilCompleto ? preferenciasDemo(i + 1) : { ...PREFERENCIAS_VACIAS },
     compensacion: e.perfilCompleto
@@ -381,7 +385,10 @@ export function crearDemoApi(): Api {
       const yo = usuarioId()
       return e.registros
         .filter((r) => r.empleado.supervisorId === yo && r.empleado.activo)
-        .map((r) => ({ id: r.empleado.id, nombre: `${r.empleado.nombres} ${r.empleado.apellidos}`, cargo: r.empleado.cargo }))
+        .map((r) => ({
+          id: r.empleado.id, nombre: `${r.empleado.nombres} ${r.empleado.apellidos}`, cargo: r.empleado.cargo,
+          telefono: r.empleado.telefono, correo: r.empleado.correoCorporativo,
+        }))
     },
 
     async vacacionesDelEquipo() {
@@ -540,6 +547,13 @@ export function crearDemoApi(): Api {
           return { empleado: r.empleado, pago: p ? aPago(p) : null }
         })
         .sort((a, b) => a.empleado.apellidos.localeCompare(b.empleado.apellidos))
+    },
+
+    async datosDePago(id) {
+      const e = leer()
+      exigirAdmin(e)
+      const r = buscar(e, id)
+      return { empleado: r.empleado, financieros: r.financieros }
     },
 
     async guardarPago(b: BorradorPago, factura, retencion) {

@@ -27,7 +27,9 @@ export default function Postular() {
 
   const poner = (id: string, valor: string) => {
     setRespuestas((r) => ({ ...r, [id]: valor }))
-    setErrores((e) => { const { [id]: _quitado, ...resto } = e; return resto })
+    // Las respuestas auxiliares ("pregunta__texto", "pregunta__periodo") limpian el error de su pregunta.
+    const base = id.split('__')[0]
+    setErrores((e) => { const { [base]: _quitado, ...resto } = e; return resto })
   }
 
   const ponerArchivo = (id: string, archivo: File | null) => {

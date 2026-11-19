@@ -47,7 +47,7 @@ export default function Privacidad() {
           <ul>
             <li>Cada persona ve sus propios datos, salvo la compensación.</li>
             <li>La administración de Val-u ve la información del equipo y las postulaciones.</li>
-            <li>Tu supervisor ve únicamente las solicitudes de vacaciones de su equipo.</li>
+            <li>Tu supervisor ve tu nombre, cargo, teléfono y correo corporativo, y tus solicitudes de vacaciones.</li>
           </ul>
 
           <h2>5. Con quién los compartimos</h2>

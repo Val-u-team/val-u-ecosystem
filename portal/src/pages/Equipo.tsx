@@ -52,11 +52,31 @@ export default function Equipo() {
 
   return (
     <>
-      <h1>Vacaciones del equipo</h1>
-      {!esAdmin && equipo.length > 0 && (
-        <p className="suave">Tu equipo: {equipo.map((m) => m.nombre).join(', ')}.</p>
-      )}
+      <h1>{esAdmin ? 'Equipo y vacaciones' : 'Mi equipo'}</h1>
       {error && <p className="error" role="alert">{error}</p>}
+
+      {equipo.length > 0 && (
+        <div className="tarjeta">
+          <h2>{esAdmin ? 'Personas que supervisas' : 'Personas a tu cargo'} ({equipo.length})</h2>
+          <div className="tabla-envoltura">
+            <table>
+              <thead><tr><th>Persona</th><th>Cargo</th><th>Teléfono</th><th>Correo</th></tr></thead>
+              <tbody>
+                {equipo.map((m) => (
+                  <tr key={m.id}>
+                    <td><strong>{m.nombre}</strong></td>
+                    <td>{m.cargo}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {m.telefono ? <a href={`tel:${m.telefono.replace(/\s+/g, '')}`}>{m.telefono}</a> : <span className="suave">Sin dato</span>}
+                    </td>
+                    <td>{m.correo ? <a href={`mailto:${m.correo}`}>{m.correo}</a> : <span className="suave">Sin dato</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <h2>Pendientes de aprobación ({pendientes.length})</h2>
       {pendientes.length === 0 && <div className="tarjeta"><p className="suave">No hay solicitudes pendientes.</p></div>}

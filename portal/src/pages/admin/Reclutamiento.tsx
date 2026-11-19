@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth'
+import { IconoLapiz } from '../../components/Iconos'
 import {
   ESTADOS_FORMULARIO, MODALIDADES, TIPOS_FORMULARIO, etiquetaDe, urlPublica,
 } from '../../lib/reclutamiento'
@@ -71,7 +72,8 @@ export default function Reclutamiento() {
           </p>
           <div className="acciones">
             <Link className="boton chico" to={`/reclutamiento/${f.id}/postulaciones`}>Ver postulaciones</Link>
-            <Link className="boton chico secundario" to={`/reclutamiento/${f.id}/editar`}>Editar</Link>
+            <Link className="boton-icono" to={`/reclutamiento/${f.id}/editar`}
+              aria-label={`Editar el formulario ${f.titulo}`} title="Editar formulario"><IconoLapiz /></Link>
             {f.estado === 'publicado' && (
               <>
                 <button className="chico secundario" onClick={() => void copiar(f)}>Copiar enlace</button>

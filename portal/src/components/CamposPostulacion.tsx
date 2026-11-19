@@ -41,6 +41,23 @@ export default function CamposPostulacion({
           case 'numero':
             control = <input id={campoId} type="number" min="0" step="any" inputMode="decimal" value={valor} onChange={(e) => onRespuesta(p.id, e.target.value)} />
             break
+          case 'salario':
+            control = (
+              <div>
+                <input id={campoId} type="number" min="0" step="any" inputMode="decimal" value={valor}
+                  onChange={(e) => onRespuesta(p.id, e.target.value)} />
+                <div className="acciones" role="radiogroup" aria-label={`${p.etiqueta}: periodicidad`} style={{ marginTop: 8 }}>
+                  {([['mensual', 'Mensual'], ['hora', 'Por hora']] as const).map(([op, texto]) => (
+                    <label key={op} className="opcion">
+                      <input type="radio" name={`${campoId}-periodo`} checked={respuestas[`${p.id}__periodo`] === op}
+                        onChange={() => onRespuesta(`${p.id}__periodo`, op)} />
+                      {texto}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )
+            break
           case 'etiquetas':
             control = <EtiquetasInput id={campoId} valor={valor} onCambio={(v) => onRespuesta(p.id, v)} />
             break

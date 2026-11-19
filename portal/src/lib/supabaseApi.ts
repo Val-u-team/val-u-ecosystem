@@ -296,6 +296,7 @@ export function crearSupabaseApi(): Api {
       fallo(error)
       return ((data ?? []) as Fila[]).map((f): MiembroEquipo => ({
         id: f.id as string, nombre: `${f.nombres as string} ${f.apellidos as string}`, cargo: (f.cargo as string) ?? '',
+        telefono: (f.telefono as string | null) ?? '', correo: (f.correo_corporativo as string | null) ?? '',
       }))
     },
 
@@ -438,6 +439,16 @@ export function crearSupabaseApi(): Api {
         const fila = filas.find((p) => p.empleado_id === empleado.id)
         return { empleado, pago: fila ? aPago(fila, urls) : null }
       })
+    },
+
+    async datosDePago(id) {
+      const [empleado, fin] = await Promise.all([
+        empleadoPorId(id),
+        sb.from('datos_financieros').select('*').eq('empleado_id', id).maybeSingle(),
+      ])
+      fallo(fin.error)
+      if (!empleado) throw new Error('Empleado no encontrado')
+      return { empleado, financieros: conTextos<Financieros>(FINANCIEROS_VACIOS, fin.data as Fila | null) }
     },
 
     async guardarPago(b, factura, retencion) {

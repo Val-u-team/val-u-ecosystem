@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth'
 import CamposPostulacion from '../../components/CamposPostulacion'
+import { IconoBasura } from '../../components/Iconos'
 import {
   MODALIDADES, PREGUNTAS_FIJAS, TIPOS_FORMULARIO, TIPOS_PREGUNTA, enlaceValido, etiquetaDe,
   preguntasPorDefecto,
@@ -179,9 +180,10 @@ export default function EditorFormulario() {
                   <div className="acciones">
                     <button type="button" className="secundario chico" aria-label="Subir pregunta" disabled={i === 0} onClick={() => mover(i, -1)}>↑</button>
                     <button type="button" className="secundario chico" aria-label="Bajar pregunta" disabled={i === preguntas.length - 1} onClick={() => mover(i, 1)}>↓</button>
-                    <button type="button" className="peligro chico" disabled={fija}
-                      title={fija ? 'Esta pregunta identifica a la persona y no se puede quitar' : undefined}
-                      onClick={() => setPreguntas(preguntas.filter((_, j) => j !== i))}>Eliminar</button>
+                    <button type="button" className="boton-icono peligro" disabled={fija}
+                      aria-label={`Eliminar la pregunta ${i + 1}`}
+                      title={fija ? 'Esta pregunta identifica a la persona y no se puede quitar' : 'Eliminar pregunta'}
+                      onClick={() => setPreguntas(preguntas.filter((_, j) => j !== i))}><IconoBasura /></button>
                   </div>
                 </div>
               </div>

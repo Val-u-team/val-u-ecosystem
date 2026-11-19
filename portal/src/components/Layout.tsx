@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
+import MenuDesplegable from './MenuDesplegable'
 
 export default function Layout() {
   const { api, usuario, salir } = useAuth()
@@ -43,28 +44,37 @@ export default function Layout() {
         <div className="barra-interior">
           <img src="/logo-blanco.webp" alt="Val-u" />
           <nav aria-label="Principal">
-            {esAdmin && (
+            {esAdmin ? (
               <>
                 <NavLink to="/directorio">Directorio</NavLink>
-                <NavLink to="/solicitudes">
-                  Solicitudes
-                  {pendientes > 0 && <span className="insignia-contador">{pendientes}</span>}
-                </NavLink>
                 <NavLink to="/dashboard">Dashboard</NavLink>
-                <NavLink to="/reclutamiento">Reclutamiento</NavLink>
-                <NavLink to="/pagos">Pagos</NavLink>
-                <NavLink to="/nuevo-empleado">Nuevo empleado</NavLink>
+                <MenuDesplegable titulo="Equipo" contador={pendientes + vacacionesPendientes} items={[
+                  { a: '/solicitudes', texto: 'Solicitudes de cambio', contador: pendientes },
+                  { a: '/equipo', texto: 'Vacaciones del equipo', contador: vacacionesPendientes },
+                  { a: '/reclutamiento', texto: 'Reclutamiento' },
+                  { a: '/pagos', texto: 'Pagos' },
+                  { a: '/nuevo-empleado', texto: 'Nuevo empleado' },
+                ]} />
+                <MenuDesplegable titulo="Mi espacio" items={[
+                  { a: '/perfil', texto: 'Mi perfil' },
+                  { a: '/preferencias', texto: 'Mis preferencias' },
+                  { a: '/vacaciones', texto: 'Mis vacaciones' },
+                  { a: '/mis-pagos', texto: 'Mis pagos' },
+                ]} />
               </>
-            )}
-            <NavLink to="/perfil">Mi perfil</NavLink>
-            <NavLink to="/preferencias">Mis preferencias</NavLink>
-            <NavLink to="/vacaciones">Vacaciones</NavLink>
-            <NavLink to="/mis-pagos">Mis pagos</NavLink>
-            {veEquipo && (
-              <NavLink to="/equipo">
-                Equipo
-                {vacacionesPendientes > 0 && <span className="insignia-contador">{vacacionesPendientes}</span>}
-              </NavLink>
+            ) : (
+              <>
+                <NavLink to="/perfil">Mi perfil</NavLink>
+                <NavLink to="/preferencias">Mis preferencias</NavLink>
+                <NavLink to="/vacaciones">Mis vacaciones</NavLink>
+                <NavLink to="/mis-pagos">Mis pagos</NavLink>
+                {veEquipo && (
+                  <NavLink to="/equipo">
+                    Mi equipo
+                    {vacacionesPendientes > 0 && <span className="insignia-contador">{vacacionesPendientes}</span>}
+                  </NavLink>
+                )}
+              </>
             )}
           </nav>
           <div className="usuario">

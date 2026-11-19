@@ -87,6 +87,25 @@ a { color: var(--azul); }
 }
 .barra nav a:hover { background: rgb(255 255 255 / 14%); }
 .barra nav a.activo { background: var(--amarillo); color: var(--azul-oscuro); }
+/* Menús desplegables */
+.barra nav .menu { position: relative; }
+.barra nav .menu-boton {
+  background: transparent; color: #fff; border-radius: 999px; padding: 8px 12px; font-weight: 700;
+  font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.03em; display: inline-flex; align-items: center; gap: 4px;
+}
+.barra nav .menu-boton:hover:not(:disabled) { background: rgb(255 255 255 / 14%); }
+.barra nav .menu-boton.activo { background: var(--amarillo); color: var(--azul-oscuro); }
+.menu-flecha { font-size: 0.75rem; margin-left: 2px; }
+.barra nav .menu-panel {
+  position: absolute; top: 100%; left: 0; min-width: 240px; background: #fff; border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(4 30 56 / 28%); padding: 6px; z-index: 30; display: flex; flex-direction: column;
+}
+.barra nav .menu-panel a {
+  color: var(--texto); text-transform: none; letter-spacing: 0; font-size: 0.95rem; border-radius: 8px;
+  padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.barra nav .menu-panel a:hover { background: #e8f1fa; }
+.barra nav .menu-panel a.active { background: var(--amarillo); color: var(--azul-oscuro); }
 .barra .usuario { font-size: 0.85rem; display: flex; align-items: center; gap: 10px; }
 .insignia-contador {
   background: var(--amarillo);
@@ -120,8 +139,21 @@ a { color: var(--azul); }
   margin-bottom: 16px;
 }
 .rejilla { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+tbody tr.clicable.fila-seleccionada, tbody tr.clicable.fila-seleccionada:hover { background: #fff1c2; }
+tbody tr.fila-seleccionada td:first-child { box-shadow: inset 4px 0 0 var(--amarillo); }
+.dato-pago { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+.dato-pago .valor { font-size: 1.05rem; font-weight: 700; word-break: break-all; }
 .mensaje-modelo { white-space: pre-wrap; background: #f3f6fa; border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; font: inherit; font-size: 0.9rem; margin: 0; }
 .pie { text-align: center; padding: 0 16px 32px; font-size: 0.85rem; }
+/* Botones de solo ícono (editar, eliminar): sin texto, con nombre accesible y texto al pasar el mouse */
+.boton-icono, button.boton-icono {
+  display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0;
+  border-radius: 50%; background: transparent; color: var(--azul); border: 0; cursor: pointer; text-decoration: none;
+}
+.boton-icono:hover, button.boton-icono:hover:not(:disabled) { background: #e8f1fa; }
+button.boton-icono.peligro { background: transparent; color: var(--peligro); }
+button.boton-icono.peligro:hover:not(:disabled) { background: #fbe3e1; }
+button.boton-icono:disabled { opacity: 0.35; cursor: not-allowed; }
 .entrevista { border-top: 1px solid var(--borde); margin-top: 16px; padding-top: 12px; }
 .pregunta-editor { display: flex; gap: 16px; align-items: flex-start; border-bottom: 1px solid var(--borde); padding: 12px 0; flex-wrap: wrap; }
 .pregunta-editor .campo { min-width: 260px; margin-bottom: 0; }

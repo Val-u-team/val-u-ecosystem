@@ -20,6 +20,7 @@ export const TIPOS_PREGUNTA: { valor: TipoPregunta; etiqueta: string }[] = [
   { valor: 'correo', etiqueta: 'Correo electrónico' },
   { valor: 'telefono', etiqueta: 'Teléfono' },
   { valor: 'numero', etiqueta: 'Número' },
+  { valor: 'salario', etiqueta: 'Monto con periodicidad (mensual o por hora)' },
   { valor: 'etiquetas', etiqueta: 'Etiquetas (separadas por comas)' },
   { valor: 'si_no', etiqueta: 'Sí / No' },
   { valor: 'opciones', etiqueta: 'Opciones' },
@@ -75,14 +76,22 @@ export function preguntasPorDefecto(): Pregunta[] {
       etiqueta: 'Foto de perfil: por favor, agrega tu foto, ¡nos encantaría conocerte!',
     },
     {
-      id: 'expectativa', tipo: 'numero', obligatoria: true,
+      id: 'expectativa', tipo: 'salario', obligatoria: true,
       etiqueta: 'Expectativas salariales mensuales o por hora de trabajo',
     },
-    {
-      id: 'expectativa_tipo', tipo: 'opciones', obligatoria: true, opciones: ['Mensual', 'Por hora'],
-      etiqueta: 'La expectativa salarial anterior es:',
-    },
   ]
+}
+
+// Texto legible de una respuesta (para exportar o mostrar en una sola línea).
+export function textoDeRespuesta(p: Pregunta, r: Respuestas): string {
+  const valor = r[p.id] ?? ''
+  if (!valor) return ''
+  if (p.tipo === 'si_no') {
+    const detalle = r[`${p.id}__texto`]
+    return `${valor === 'si' ? 'Sí' : 'No'}${detalle ? ` — ${detalle}` : ''}`
+  }
+  if (p.tipo === 'salario') return `${valor} ${r[`${p.id}__periodo`] === 'hora' ? 'por hora' : 'mensual'}`
+  return valor
 }
 
 // Mensaje estándar con el que se invita a una persona a agendar su entrevista.
@@ -158,6 +167,13 @@ export function validarPostulacion(
       if (!valor) { if (p.obligatoria) falta() } else if (!(p.opciones ?? []).includes(valor)) errores[p.id] = 'Elige una de las opciones.'
       continue
     }
+    if (p.tipo === 'salario') {
+      const periodo = respuestas[`${p.id}__periodo`] ?? ''
+      if (!valor && !periodo) { if (p.obligatoria) falta(); continue }
+      if (valor === '' || !Number.isFinite(Number(valor)) || Number(valor) < 0) errores[p.id] = 'Escribe un monto válido.'
+      else if (periodo !== 'mensual' && periodo !== 'hora') errores[p.id] = 'Indica si el monto es mensual o por hora.'
+      continue
+    }
     if (!valor) { if (p.obligatoria) falta(); continue }
     if (p.tipo === 'correo' && !REGEX_CORREO.test(valor)) errores[p.id] = 'Escribe un correo válido.'
     else if (p.tipo === 'telefono' && !REGEX_TELEFONO.test(valor)) errores[p.id] = 'Escribe un teléfono válido (solo números, +, espacios o guiones).'
@@ -178,6 +194,8 @@ export function respuestasVisibles(preguntas: Pregunta[], tipo: TipoFormulario, 
     resultado[p.id] = p.tipo === 'etiquetas' ? etiquetasDe(valor).join(', ') : valor
     const detalle = (respuestas[`${p.id}__texto`] ?? '').trim()
     if (p.tipo === 'si_no' && valor === 'si' && detalle) resultado[`${p.id}__texto`] = detalle
+    const periodo = respuestas[`${p.id}__periodo`]
+    if (p.tipo === 'salario' && (periodo === 'mensual' || periodo === 'hora')) resultado[`${p.id}__periodo`] = periodo
   }
   return resultado
 }
