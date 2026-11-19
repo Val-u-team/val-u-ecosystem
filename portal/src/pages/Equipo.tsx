@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../auth'
+import { formatoFecha } from '../lib/utiles'
+import { hoyISO } from '../lib/vacaciones'
+import type { MiembroEquipo, SolicitudVacaciones } from '../types'
+
+export default function Equipo() {
+  const { api, usuario } = useAuth()
+  const [solicitudes, setSolicitudes] = useState<SolicitudVacaciones[] | null>(null)
+  const [equipo, setEquipo] = useState<MiembroEquipo[]>([])
+  const [rechazando, setRechazando] = useState<string | null>(null)
+  const [motivo, setMotivo] = useState('')
+  const [ocupada, setOcupada] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const esAdmin = usuario?.rol === 'admin'
+  const hoy = hoyISO()
+
+  const cargar = useCallback(async () => {
+    try {
+      const [s, e] = await Promise.all([api.vacacionesDelEquipo(), api.miEquipo()])
+      setSolicitudes(s); setEquipo(e)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cargar el equipo')
+    }
+  }, [api])
+
+  useEffect(() => { void cargar() }, [cargar])
+
+  if (!solicitudes) return error ? <p className="error">{error}</p> : <p className="suave">Cargando…</p>
+
+  // Nadie resuelve su propia solicitud: la revisa otro administrador o su supervisor.
+  const pendientes = solicitudes.filter((s) => s.estado === 'pendiente' && s.empleadoId !== usuario?.id)
+  const proximas = solicitudes.filter((s) => s.estado === 'aprobada' && s.fechaFin >= hoy)
+  const historial = solicitudes
+    .filter((s) => !pendientes.includes(s) && !proximas.includes(s))
+    .sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio))
+    .slice(0, 15)
+
+  const resolver = async (id: string, aprobar: boolean) => {
+    setError(''); setOcupada(id)
+    try {
+      await api.resolverVacaciones(id, aprobar, motivo.trim())
+      setRechazando(null); setMotivo('')
+      await cargar()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo resolver la solicitud')
+    } finally {
+      setOcupada(null)
+    }
+  }
+
+  return (
+    <>
+      <h1>Vacaciones del equipo</h1>
+      {!esAdmin && equipo.length > 0 && (
+        <p className="suave">Tu equipo: {equipo.map((m) => m.nombre).join(', ')}.</p>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <h2>Pendientes de aprobación ({pendientes.length})</h2>
+      {pendientes.length === 0 && <div className="tarjeta"><p className="suave">No hay solicitudes pendientes.</p></div>}
+      {pendientes.map((s) => (
+        <div className="tarjeta" key={s.id}>
+          <div className="cabecera-pagina">
+            <div>
+              <strong>{s.empleadoNombre}</strong>
+              <div className="ayuda">Solicitada el {new Date(s.creadaEn).toLocaleDateString('es')}</div>
+            </div>
+            <span className="estado pendiente">Pendiente</span>
+          </div>
+          <div className="rejilla-datos">
+            <div className="dato"><div className="etiqueta">Fechas</div><div className="valor">{formatoFecha(s.fechaInicio)} al {formatoFecha(s.fechaFin)}</div></div>
+            <div className="dato"><div className="etiqueta">Días hábiles</div><div className="valor">{s.dias}</div></div>
+          </div>
+          {s.pocaAnticipacion && <p className="nota-amarilla">Avisó con menos de 10 días hábiles de anticipación.</p>}
+          {s.nota && <p className="suave">Nota: {s.nota}</p>}
+          {rechazando === s.id ? (
+            <div className="campo">
+              <label htmlFor={`m-${s.id}`}>Motivo del rechazo</label>
+              <input id={`m-${s.id}`} autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+              <div className="acciones" style={{ marginTop: 10 }}>
+                <button className="peligro" disabled={!motivo.trim() || ocupada === s.id} onClick={() => void resolver(s.id, false)}>Confirmar rechazo</button>
+                <button className="secundario" onClick={() => { setRechazando(null); setMotivo('') }}>Cancelar</button>
+              </div>
+            </div>
+          ) : (
+            <div className="acciones">
+              <button disabled={ocupada === s.id} onClick={() => void resolver(s.id, true)}>Aprobar</button>
+              <button className="secundario" onClick={() => setRechazando(s.id)}>Rechazar</button>
+            </div>
+          )}
+        </div>
+      ))}
+
+      <h2>Próximas ausencias aprobadas</h2>
+      <div className="tarjeta">
+        {proximas.length === 0 ? <p className="suave">No hay ausencias aprobadas próximas.</p> : (
+          <div className="tabla-envoltura">
+            <table>
+              <thead><tr><th>Persona</th><th>Fechas</th><th>Días</th></tr></thead>
+              <tbody>
+                {proximas.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.empleadoNombre}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatoFecha(s.fechaInicio)} al {formatoFecha(s.fechaFin)}</td>
+                    <td>{s.dias}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <h2>Historial reciente</h2>
+      <div className="tarjeta">
+        {historial.length === 0 ? <p className="suave">Sin movimientos todavía.</p> : (
+          <div className="tabla-envoltura">
+            <table>
+              <thead><tr><th>Persona</th><th>Fechas</th><th>Días</th><th>Estado</th></tr></thead>
+              <tbody>
+                {historial.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.empleadoNombre}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatoFecha(s.fechaInicio)} al {formatoFecha(s.fechaFin)}</td>
+                    <td>{s.dias}</td>
+                    <td>
+                      <span className={`estado ${s.estado}`}>{s.estado}</span>
+                      {s.motivoRechazo && <div className="ayuda">Motivo: {s.motivoRechazo}</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

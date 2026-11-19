@@ -1,9 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Api, CambiosEmpleado } from './api'
 import { FINANCIEROS_VACIOS, PREFERENCIAS_VACIAS, valorActual } from './campos'
+import { esVisible, respuestasVisibles, slugDe } from './reclutamiento'
 import type {
   Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
-  FichaCompleta, Financieros, Preferencias, Solicitud,
+  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, Postulacion, Preferencias,
+  Solicitud, SolicitudVacaciones,
 } from '../types'
 
 type Fila = Record<string, unknown>
@@ -39,8 +41,22 @@ export function crearSupabaseApi(): Api {
     import.meta.env.VITE_SUPABASE_ANON_KEY as string,
   )
 
-  const fallo = (error: { message: string } | null) => {
-    if (error) throw new Error(error.message)
+  // Los mensajes que escribimos nosotros en las funciones del servidor (código P0001) se muestran tal cual.
+  // Cualquier otro error técnico va a la consola y al usuario se le da un mensaje sencillo,
+  // para no revelar nombres de tablas, reglas internas ni detalles de la base de datos.
+  const fallo = (error: { message: string; code?: string; status?: number } | null) => {
+    if (!error) return
+    const codigo = error.code ?? ''
+    if (codigo === 'P0001') throw new Error(error.message)
+    console.error('Error del servidor:', error)
+    if (codigo === 'weak_password') throw new Error('La contraseña es demasiado débil. Usa una más larga y variada.')
+    if (codigo === 'same_password') throw new Error('Elige una contraseña distinta a la anterior.')
+    if (error.status === 429 || codigo.includes('rate_limit')) throw new Error('Demasiados intentos. Espera unos minutos e inténtalo de nuevo.')
+    if (codigo === '42501' || error.status === 403) throw new Error('No tienes permiso para realizar esta acción.')
+    if (codigo === 'PGRST301' || error.status === 401) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.')
+    if (codigo === '23505') throw new Error('Ese dato ya existe.')
+    if (codigo === '23514' || codigo === '22P02') throw new Error('Los datos enviados no son válidos.')
+    throw new Error('No se pudo completar la acción. Inténtalo de nuevo; si el problema sigue, contacta al administrador.')
   }
 
   const miId = async (): Promise<string> => {
@@ -113,6 +129,18 @@ export function crearSupabaseApi(): Api {
     const s = camel<Solicitud & { empleados?: { nombres: string; apellidos: string } }>(f)
     const emp = f.empleados as { nombres: string; apellidos: string } | undefined
     return { ...s, empleadoNombre: emp ? `${emp.nombres} ${emp.apellidos}` : '' }
+  }
+
+  const aFormulario = (f: Fila): FormularioReclutamiento => {
+    const conteo = (f.postulaciones as { count: number }[] | undefined)?.[0]?.count ?? 0
+    return { ...camel<FormularioReclutamiento>(f), totalPostulaciones: conteo }
+  }
+
+  const leerFormularioPublico = async (slug: string): Promise<FormularioReclutamiento | null> => {
+    const { data, error } = await sb.from('formularios_reclutamiento').select('*')
+      .eq('slug', slug).eq('estado', 'publicado').maybeSingle()
+    fallo(error)
+    return data ? aFormulario(data as Fila) : null
   }
 
   return {
@@ -203,6 +231,151 @@ export function crearSupabaseApi(): Api {
       return ((data ?? []) as Fila[]).map(aSolicitud)
     },
 
+    async misVacaciones() {
+      const id = await miId()
+      const { data, error } = await sb.from('vacaciones_solicitudes').select('*')
+        .eq('empleado_id', id).order('fecha_inicio', { ascending: false })
+      fallo(error)
+      return ((data ?? []) as Fila[]).map((f) => camel<SolicitudVacaciones>(f))
+    },
+
+    async solicitarVacaciones(inicio, fin, dias, pocaAnticipacion, nota) {
+      const { error } = await sb.from('vacaciones_solicitudes').insert({
+        empleado_id: await miId(), fecha_inicio: inicio, fecha_fin: fin, dias,
+        poca_anticipacion: pocaAnticipacion, nota: nota.trim() || null,
+      })
+      fallo(error)
+    },
+
+    async cancelarVacaciones(id) {
+      const { error } = await sb.rpc('cancelar_vacaciones', { p_id: id })
+      fallo(error)
+    },
+
+    async miEquipo() {
+      const { data, error } = await sb.rpc('mi_equipo')
+      fallo(error)
+      return ((data ?? []) as Fila[]).map((f): MiembroEquipo => ({
+        id: f.id as string, nombre: `${f.nombres as string} ${f.apellidos as string}`, cargo: (f.cargo as string) ?? '',
+      }))
+    },
+
+    async vacacionesDelEquipo() {
+      // La seguridad por fila entrega solo lo que esta persona puede ver (su equipo o, si es admin, todo).
+      const { data, error } = await sb.from('vacaciones_solicitudes').select('*').order('fecha_inicio')
+      fallo(error)
+      return ((data ?? []) as Fila[]).map((f) => camel<SolicitudVacaciones>(f))
+    },
+
+    async resolverVacaciones(id, aprobar, motivo) {
+      const { error } = await sb.rpc('resolver_vacaciones', { p_id: id, p_aprobar: aprobar, p_motivo: motivo })
+      fallo(error)
+    },
+
+    formularioPublico: leerFormularioPublico,
+
+    async enviarPostulacion(slug, respuestas, enviados, versionPrivacidad) {
+      const f = await leerFormularioPublico(slug)
+      if (!f) throw new Error('Este formulario no está disponible')
+      const id = crypto.randomUUID()
+      const archivos: Record<string, { ruta: string; nombre: string }> = {}
+      for (const [preguntaId, archivo] of Object.entries(enviados)) {
+        const pregunta = f.preguntas.find((p) => p.id === preguntaId)
+        if (!pregunta || !esVisible(pregunta, f.tipo, respuestas)) continue
+        const ext = archivo.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin'
+        const ruta = `${id}/${preguntaId.replace(/[^a-zA-Z0-9_-]/g, '')}.${ext}`
+        const subida = await sb.storage.from('postulaciones').upload(ruta, archivo, { upsert: false })
+        fallo(subida.error)
+        archivos[preguntaId] = { ruta, nombre: archivo.name }
+      }
+      const limpias = respuestasVisibles(f.preguntas, f.tipo, respuestas)
+      const { error } = await sb.from('postulaciones').insert({
+        id, formulario_id: f.id, nombre: limpias.nombre ?? '', correo: limpias.correo ?? '',
+        respuestas: limpias, archivos, version_privacidad: versionPrivacidad,
+      })
+      fallo(error)
+    },
+
+    async listarFormularios() {
+      const { data, error } = await sb.from('formularios_reclutamiento')
+        .select('*, postulaciones(count)').order('creado_en', { ascending: false })
+      fallo(error)
+      return ((data ?? []) as Fila[]).map(aFormulario)
+    },
+
+    async obtenerFormulario(id) {
+      const { data, error } = await sb.from('formularios_reclutamiento')
+        .select('*, postulaciones(count)').eq('id', id).single()
+      fallo(error)
+      return aFormulario(data as Fila)
+    },
+
+    async guardarFormulario(b) {
+      const campos = {
+        titulo: b.titulo.trim(), cargo: b.cargo.trim(), tipo: b.tipo, modalidad: b.modalidad,
+        enlace_agenda: b.enlaceAgenda.trim() || null, preguntas: b.preguntas,
+      }
+      if (b.id) {
+        const { error } = await sb.from('formularios_reclutamiento').update(campos).eq('id', b.id)
+        fallo(error)
+        return b.id
+      }
+      const { data, error } = await sb.from('formularios_reclutamiento')
+        .insert({ ...campos, slug: slugDe(b.titulo), creado_por: await miId() }).select('id').single()
+      fallo(error)
+      return (data as Fila).id as string
+    },
+
+    async cambiarEstadoFormulario(id, estado) {
+      const { error } = await sb.from('formularios_reclutamiento').update({ estado }).eq('id', id)
+      fallo(error)
+    },
+
+    async listarPostulaciones(formularioId) {
+      const { data, error } = await sb.from('postulaciones').select('*')
+        .eq('formulario_id', formularioId).order('creada_en', { ascending: false })
+      fallo(error)
+      const filas = (data ?? []) as Fila[]
+      const rutas = filas.flatMap((f) =>
+        Object.values((f.archivos ?? {}) as Record<string, { ruta: string }>).map((a) => a.ruta))
+      // Enlaces temporales (5 min): uno para ver y otro para descargar, en dos llamadas en bloque.
+      const urls = new Map<string, { ver: string; descarga: string }>()
+      if (rutas.length > 0) {
+        const bucket = sb.storage.from('postulaciones')
+        const [ver, descarga] = await Promise.all([
+          bucket.createSignedUrls(rutas, 300),
+          bucket.createSignedUrls(rutas, 300, { download: true }),
+        ])
+        for (const v of ver.data ?? []) {
+          if (v.path && v.signedUrl) urls.set(v.path, { ver: v.signedUrl, descarga: v.signedUrl })
+        }
+        for (const d of descarga.data ?? []) {
+          const previo = d.path ? urls.get(d.path) : undefined
+          if (previo && d.signedUrl) previo.descarga = d.signedUrl
+        }
+      }
+      return filas.map((f): Postulacion => {
+        const base = camel<Postulacion>(f)
+        const guardados = (f.archivos ?? {}) as Record<string, { ruta: string; nombre: string }>
+        return {
+          ...base,
+          archivos: Object.fromEntries(Object.entries(guardados).map(([preguntaId, a]) => [
+            preguntaId, { nombre: a.nombre, ver: urls.get(a.ruta)?.ver ?? '', descarga: urls.get(a.ruta)?.descarga ?? '' },
+          ])),
+        }
+      })
+    },
+
+    async invitarEntrevista(id) {
+      const { error } = await sb.rpc('invitar_a_entrevista', { p_id: id })
+      fallo(error)
+    },
+
+    async actualizarPostulacion(id, estado, notas) {
+      const { error } = await sb.from('postulaciones').update({ estado, notas: notas.trim() || null }).eq('id', id)
+      fallo(error)
+    },
+
     async listarEmpleados() {
       const { data, error } = await sb.from('empleados').select('*').order('apellidos')
       fallo(error)
@@ -225,7 +398,9 @@ export function crearSupabaseApi(): Api {
     },
 
     async editarEmpleado(id, cambios: CambiosEmpleado) {
-      const { error } = await sb.from('empleados').update(snake(cambios)).eq('id', id)
+      const fila = snake(cambios)
+      if ('supervisor_id' in fila && !fila.supervisor_id) fila.supervisor_id = null
+      const { error } = await sb.from('empleados').update(fila).eq('id', id)
       fallo(error)
       await sb.from('auditoria').insert({
         usuario_id: await miId(), accion: 'empleado_editado', tabla: 'empleados',

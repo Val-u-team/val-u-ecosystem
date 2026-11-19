@@ -45,6 +45,14 @@ export default function MiPerfil() {
 
   useEffect(() => { void cargar() }, [cargar])
 
+  // Escape cierra la ventana de solicitud de cambio.
+  useEffect(() => {
+    if (!seccion) return
+    const alPulsar = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setSeccion(null) }
+    window.addEventListener('keydown', alPulsar)
+    return () => window.removeEventListener('keydown', alPulsar)
+  }, [seccion])
+
   if (error && !ficha) return <p className="error">{error}</p>
   if (!ficha) return <p className="suave">Cargando…</p>
 

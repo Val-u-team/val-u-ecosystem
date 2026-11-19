@@ -1,0 +1,9 @@
+{
+  "name": "directorio-val-u",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // Las rutas de la app (/perfil, /directorio...) se resuelven en el navegador.
+    "not_found_handling": "single-page-application"
+  }
+}

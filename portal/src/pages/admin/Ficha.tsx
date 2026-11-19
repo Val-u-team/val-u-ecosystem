@@ -36,6 +36,7 @@ export default function Ficha() {
   const [mensaje, setMensaje] = useState('')
   const [datos, setDatos] = useState<Empleado | null>(null)
   const [comp, setComp] = useState<Compensacion>(COMP_VACIA)
+  const [personas, setPersonas] = useState<Empleado[]>([])
 
   const cargar = useCallback(async () => {
     try {
@@ -47,6 +48,7 @@ export default function Ficha() {
   }, [api, id])
 
   useEffect(() => { void cargar() }, [cargar])
+  useEffect(() => { api.listarEmpleados().then(setPersonas).catch(() => setPersonas([])) }, [api])
 
   if (error && !ficha) return <p className="error">{error}</p>
   if (!ficha || !datos) return <p className="suave">Cargando…</p>
@@ -65,7 +67,7 @@ export default function Ficha() {
     void ejecutar(() => api.editarEmpleado(e.id, {
       nombres: datos.nombres, apellidos: datos.apellidos, cargo: datos.cargo,
       fechaIngreso: datos.fechaIngreso, pais: datos.pais, ciudad: datos.ciudad,
-      telefono: datos.telefono, rol: datos.rol,
+      telefono: datos.telefono, rol: datos.rol, supervisorId: datos.supervisorId,
     }), 'Datos guardados.')
   }
 
@@ -149,6 +151,13 @@ export default function Ficha() {
             <select id="r" value={datos.rol} disabled={esYo} onChange={(ev) => poner('rol', ev.target.value)}>
               <option value="empleado">Empleado</option>
               <option value="admin">Administrador</option>
+            </select></div>
+          <div className="campo"><label htmlFor="sup">Supervisor (aprueba sus vacaciones)</label>
+            <select id="sup" value={datos.supervisorId} onChange={(ev) => poner('supervisorId', ev.target.value)}>
+              <option value="">Sin supervisor (lo aprueba un administrador)</option>
+              {personas.filter((p) => p.id !== e.id && p.activo).map((p) => (
+                <option key={p.id} value={p.id}>{nombreCompleto(p)}</option>
+              ))}
             </select></div>
         </div>
         <button type="submit">Guardar ficha</button>

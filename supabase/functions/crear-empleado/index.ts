@@ -45,7 +45,9 @@ Deno.serve(async (req) => {
     redirectTo: `${origen}/nueva-clave`,
   })
   if (errInvitar || !invitado.user) {
-    return responder({ error: errInvitar?.message ?? 'No se pudo invitar al usuario' })
+    // El detalle técnico queda en los registros del servidor; a quien llama se le da un mensaje sencillo.
+    console.error('inviteUserByEmail falló', errInvitar)
+    return responder({ error: 'No se pudo invitar a esa dirección. Revisa que el correo sea válido y que no esté ya registrado.' })
   }
 
   const { error: errFicha } = await admin.from('empleados').insert({
@@ -53,8 +55,9 @@ Deno.serve(async (req) => {
     correo_corporativo: correo, cargo: d.cargo, fecha_ingreso: d.fechaIngreso,
   })
   if (errFicha) {
+    console.error('insert empleados falló', errFicha)
     await admin.auth.admin.deleteUser(invitado.user.id)
-    return responder({ error: errFicha.message })
+    return responder({ error: 'No se pudo crear la ficha del empleado. Inténtalo de nuevo.' })
   }
 
   await admin.from('auditoria').insert({

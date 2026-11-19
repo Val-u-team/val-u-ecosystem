@@ -3,10 +3,17 @@ import {
   CAMPOS_SOLICITABLES, FINANCIEROS_VACIOS, PREGUNTAS_LISTA, PREFERENCIAS_VACIAS,
   grupoDeCampo, valorActual,
 } from './campos'
+import { aFecha, contarHabiles, hoyISO, sumarDias, validarSolicitud } from './vacaciones'
+import { esVisible, preguntasPorDefecto, respuestasVisibles, slugDe, validarPostulacion } from './reclutamiento'
+import { VERSION_PRIVACIDAD } from './privacidad'
 import type {
   Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
-  FichaCompleta, Financieros, Preferencias, Solicitud,
+  FichaCompleta, Financieros, FormularioReclutamiento, Postulacion, Preferencias, Solicitud,
+  SolicitudVacaciones,
 } from '../types'
+
+// En el estado se guardan solo los nombres de archivo; el contenido va aparte (ver "archivos").
+type PostulacionGuardada = Omit<Postulacion, 'archivos'> & { archivos: Record<string, string> }
 
 interface Registro {
   empleado: Empleado
@@ -18,9 +25,13 @@ interface Registro {
 interface Estado {
   registros: Registro[]
   solicitudes: Solicitud[]
+  vacaciones: SolicitudVacaciones[]
+  formularios: FormularioReclutamiento[]
+  postulaciones: PostulacionGuardada[]
 }
 
-const CLAVE_ESTADO = 'valu-demo-estado'
+// Al cambiar la forma de los datos de demostración se sube la versión y se siembran de nuevo.
+const CLAVE_ESTADO = 'valu-demo-estado-v5'
 const CLAVE_SESION = 'valu-demo-sesion'
 // Archivos de la demostración: clave "{id}:cedula", "{id}:rif" o "{id}:foto".
 // Se guardan como data URL en el navegador para que sobrevivan al recargar la página.
@@ -39,9 +50,57 @@ const leerComoUrl = (f: File) => new Promise<string>((ok, mal) => {
   lector.readAsDataURL(f)
 })
 
-async function guardarArchivo(id: string, tipo: 'cedula' | 'rif' | 'foto', f: File) {
-  archivos.set(`${id}:${tipo}`, await leerComoUrl(f))
+async function guardarEn(clave: string, f: File) {
+  archivos.set(clave, await leerComoUrl(f))
   try { localStorage.setItem(CLAVE_ARCHIVOS, JSON.stringify([...archivos])) } catch { /* sin espacio: queda solo en memoria */ }
+}
+
+const guardarArchivo = (id: string, tipo: 'cedula' | 'rif' | 'foto', f: File) => guardarEn(`${id}:${tipo}`, f)
+
+const conTotal = (e: Estado, f: FormularioReclutamiento): FormularioReclutamiento => ({
+  ...f, totalPostulaciones: e.postulaciones.filter((p) => p.formularioId === f.id).length,
+})
+
+function reclutamientoDemo(): Pick<Estado, 'formularios' | 'postulaciones'> {
+  const ahora = new Date().toISOString()
+  const formularios: FormularioReclutamiento[] = [
+    {
+      id: 'demo-form-1', slug: 'disenador-grafico-demo', titulo: 'Buscamos Diseñador/a Gráfico/a',
+      cargo: 'Diseñador/a gráfico/a', tipo: 'equipo_interno', modalidad: 'tiempo_completo',
+      estado: 'publicado', enlaceAgenda: 'https://calendly.com/', preguntas: preguntasPorDefecto(),
+      creadoEn: ahora, totalPostulaciones: 0,
+    },
+    {
+      id: 'demo-form-2', slug: 'profesores-ingles-demo', titulo: 'Profesores de inglés',
+      cargo: 'Profesor/a de inglés', tipo: 'profesor', modalidad: 'medio_tiempo',
+      estado: 'borrador', enlaceAgenda: '', preguntas: preguntasPorDefecto(),
+      creadoEn: ahora, totalPostulaciones: 0,
+    },
+  ]
+  const base = {
+    formularioId: 'demo-form-1', archivos: {}, notas: '', creadaEn: ahora, invitadaEn: '',
+    aceptoPrivacidadEn: ahora, versionPrivacidad: VERSION_PRIVACIDAD,
+  }
+  const postulaciones: PostulacionGuardada[] = [
+    {
+      ...base, id: 'demo-post-1', nombre: 'Camila Rojas', correo: 'camila.rojas@correo.demo', estado: 'nueva',
+      respuestas: {
+        correo: 'camila.rojas@correo.demo', nombre: 'Camila Rojas', hab_tecnicas: 'Figma, Illustrator, Photoshop',
+        hab_interpersonales: 'Comunicación, Trabajo en equipo', telefono: '+58 414 555 0101', recomendado: 'si',
+        recomendado__texto: 'Elena Prueba', ciudad: 'Valencia', computadora: 'si', tiene_telefono: 'si',
+        internet: 'Fibra óptica', expectativa: '900', expectativa_tipo: 'Mensual',
+      },
+    },
+    {
+      ...base, id: 'demo-post-2', nombre: 'Diego Fernández', correo: 'diego.fernandez@correo.demo', estado: 'en_proceso',
+      respuestas: {
+        correo: 'diego.fernandez@correo.demo', nombre: 'Diego Fernández', hab_tecnicas: 'Photoshop, After Effects',
+        hab_interpersonales: 'Liderazgo', telefono: '+58 412 555 0202', recomendado: 'no', ciudad: 'Maracaibo',
+        computadora: 'no', tiene_telefono: 'si', internet: 'Fibra aérea', expectativa: '700', expectativa_tipo: 'Por hora',
+      },
+    },
+  ]
+  return { formularios, postulaciones }
 }
 
 function nuevoEmpleado(
@@ -57,7 +116,24 @@ function nuevoEmpleado(
     correoPersonal: completo ? `${nombres.toLowerCase()}@correo.demo` : '',
     correoCorporativo: `${nombres.toLowerCase()}.${apellidos.toLowerCase()}@demo.test`,
     telefono: completo ? `+58 412 000 ${1000 + n}` : '', pais: completo ? pais : '',
-    ciudad: completo ? ciudad : '', cargo, perfilCompleto: completo,
+    ciudad: completo ? ciudad : '', cargo, perfilCompleto: completo, supervisorId: '',
+  }
+}
+
+// Lunes (o la misma fecha, si ya lo es) en o después de la fecha dada.
+function lunesDesde(fecha: string): string {
+  const dia = aFecha(fecha).getUTCDay()
+  return sumarDias(fecha, (8 - dia) % 7)
+}
+
+function vacacionDemo(
+  id: string, empleado: Empleado, inicio: string, estado: SolicitudVacaciones['estado'], nota: string,
+): SolicitudVacaciones {
+  const fin = sumarDias(inicio, 4)
+  return {
+    id, empleadoId: empleado.id, empleadoNombre: `${empleado.nombres} ${empleado.apellidos}`,
+    fechaInicio: inicio, fechaFin: fin, dias: contarHabiles(inicio, fin), pocaAnticipacion: false,
+    nota, estado, motivoRechazo: '', creadaEn: new Date().toISOString(),
   }
 }
 
@@ -111,7 +187,17 @@ function sembrar(): Estado {
       ? { tipo: i % 2 ? 'mensual' : 'por_hora', monto: 12 + i * 3, moneda: 'USD', rsu: '' }
       : null,
   }))
-  return { registros, solicitudes: [] }
+  // Supervisores de demostración: Marco supervisa a Elena y Lucía; Admin supervisa a Marco, Pablo y Sofía.
+  const por = (n: number) => registros[n - 1].empleado
+  for (const n of [2, 4]) por(n).supervisorId = por(3).id
+  for (const n of [3, 5, 6]) por(n).supervisorId = por(1).id
+
+  const hoyTexto = hoyISO(hoy)
+  const vacaciones = [
+    vacacionDemo('demo-vac-1', por(4), lunesDesde(sumarDias(hoyTexto, 30)), 'pendiente', 'Viaje familiar'),
+    vacacionDemo('demo-vac-2', por(6), lunesDesde(sumarDias(hoyTexto, 60)), 'aprobada', ''),
+  ]
+  return { registros, solicitudes: [], vacaciones, ...reclutamientoDemo() }
 }
 
 function leer(): Estado {
@@ -233,6 +319,182 @@ export function crearDemoApi(): Api {
       return leer().solicitudes.filter((s) => s.empleadoId === id).reverse()
     },
 
+    async misVacaciones() {
+      const id = usuarioId()
+      return leer().vacaciones.filter((v) => v.empleadoId === id)
+        .sort((a, b) => b.fechaInicio.localeCompare(a.fechaInicio))
+    },
+
+    async solicitarVacaciones(inicio, fin, _dias, _poca, nota) {
+      const e = leer()
+      const r = buscar(e, usuarioId())
+      const propias = e.vacaciones.filter((v) => v.empleadoId === r.empleado.id)
+      // Se vuelve a validar aquí: el cliente nunca decide cuántos días se descuentan.
+      const v = validarSolicitud(r.empleado.fechaIngreso, inicio, fin, propias, hoyISO())
+      if (v.errores.length > 0) throw new Error(v.errores[0])
+      e.vacaciones.push({
+        id: crypto.randomUUID(), empleadoId: r.empleado.id,
+        empleadoNombre: `${r.empleado.nombres} ${r.empleado.apellidos}`,
+        fechaInicio: inicio, fechaFin: fin, dias: v.dias, pocaAnticipacion: v.pocaAnticipacion,
+        nota: nota.trim(), estado: 'pendiente', motivoRechazo: '', creadaEn: new Date().toISOString(),
+      })
+      guardar(e)
+    },
+
+    async cancelarVacaciones(id) {
+      const e = leer()
+      const yo = usuarioId()
+      const v = e.vacaciones.find((x) => x.id === id && x.empleadoId === yo)
+      if (!v || v.estado !== 'pendiente') throw new Error('Solo puedes cancelar solicitudes pendientes')
+      v.estado = 'cancelada'
+      guardar(e)
+    },
+
+    async miEquipo() {
+      const e = leer()
+      const yo = usuarioId()
+      return e.registros
+        .filter((r) => r.empleado.supervisorId === yo && r.empleado.activo)
+        .map((r) => ({ id: r.empleado.id, nombre: `${r.empleado.nombres} ${r.empleado.apellidos}`, cargo: r.empleado.cargo }))
+    },
+
+    async vacacionesDelEquipo() {
+      const e = leer()
+      const yo = buscar(e, usuarioId()).empleado
+      const visibles = e.vacaciones.filter((v) =>
+        yo.rol === 'admin' || buscar(e, v.empleadoId).empleado.supervisorId === yo.id)
+      return visibles.sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio))
+    },
+
+    async resolverVacaciones(id, aprobar, motivo) {
+      const e = leer()
+      const yo = buscar(e, usuarioId()).empleado
+      const v = e.vacaciones.find((x) => x.id === id)
+      if (!v || v.estado !== 'pendiente') throw new Error('Solicitud no disponible')
+      if (v.empleadoId === yo.id) throw new Error('No puedes resolver tu propia solicitud')
+      const puede = yo.rol === 'admin' || buscar(e, v.empleadoId).empleado.supervisorId === yo.id
+      if (!puede) throw new Error('No eres supervisor de esta persona')
+      v.estado = aprobar ? 'aprobada' : 'rechazada'
+      v.motivoRechazo = aprobar ? '' : motivo
+      guardar(e)
+    },
+
+    async formularioPublico(slug) {
+      await pausa()
+      const e = leer()
+      const f = e.formularios.find((x) => x.slug === slug && x.estado === 'publicado')
+      return f ? conTotal(e, f) : null
+    },
+
+    async enviarPostulacion(slug, respuestas, enviados, versionPrivacidad) {
+      if (!versionPrivacidad) throw new Error('Debes aceptar la política de privacidad')
+      const e = leer()
+      const f = e.formularios.find((x) => x.slug === slug && x.estado === 'publicado')
+      if (!f) throw new Error('Este formulario no está disponible')
+      // Se valida de nuevo aquí: el formulario público nunca se da por bueno.
+      if (Object.keys(validarPostulacion(f.preguntas, f.tipo, respuestas, enviados)).length > 0) {
+        throw new Error('Revisa las respuestas marcadas')
+      }
+      const id = crypto.randomUUID()
+      const limpias = respuestasVisibles(f.preguntas, f.tipo, respuestas)
+      const nombres: Record<string, string> = {}
+      for (const [preguntaId, archivo] of Object.entries(enviados)) {
+        const pregunta = f.preguntas.find((p) => p.id === preguntaId)
+        if (!pregunta || !esVisible(pregunta, f.tipo, respuestas)) continue
+        await guardarEn(`post:${id}:${preguntaId}`, archivo)
+        nombres[preguntaId] = archivo.name
+      }
+      e.postulaciones.push({
+        id, formularioId: f.id, nombre: limpias.nombre ?? '', correo: limpias.correo ?? '',
+        respuestas: limpias, archivos: nombres, estado: 'nueva', notas: '', creadaEn: new Date().toISOString(),
+        invitadaEn: '', aceptoPrivacidadEn: new Date().toISOString(), versionPrivacidad,
+      })
+      guardar(e)
+    },
+
+    async listarFormularios() {
+      const e = leer()
+      exigirAdmin(e)
+      return e.formularios.map((f) => conTotal(e, f)).sort((a, b) => b.creadoEn.localeCompare(a.creadoEn))
+    },
+
+    async obtenerFormulario(id) {
+      const e = leer()
+      exigirAdmin(e)
+      const f = e.formularios.find((x) => x.id === id)
+      if (!f) throw new Error('Formulario no encontrado')
+      return conTotal(e, f)
+    },
+
+    async guardarFormulario(b) {
+      const e = leer()
+      exigirAdmin(e)
+      const campos = {
+        titulo: b.titulo.trim(), cargo: b.cargo.trim(), tipo: b.tipo, modalidad: b.modalidad,
+        enlaceAgenda: b.enlaceAgenda.trim(), preguntas: b.preguntas,
+      }
+      if (b.id) {
+        const f = e.formularios.find((x) => x.id === b.id)
+        if (!f) throw new Error('Formulario no encontrado')
+        Object.assign(f, campos)
+        guardar(e)
+        return f.id
+      }
+      const nuevo: FormularioReclutamiento = {
+        id: crypto.randomUUID(), slug: slugDe(b.titulo), ...campos, estado: 'borrador',
+        creadoEn: new Date().toISOString(), totalPostulaciones: 0,
+      }
+      e.formularios.push(nuevo)
+      guardar(e)
+      return nuevo.id
+    },
+
+    async cambiarEstadoFormulario(id, estado) {
+      const e = leer()
+      exigirAdmin(e)
+      const f = e.formularios.find((x) => x.id === id)
+      if (!f) throw new Error('Formulario no encontrado')
+      f.estado = estado
+      guardar(e)
+    },
+
+    async listarPostulaciones(formularioId) {
+      const e = leer()
+      exigirAdmin(e)
+      return e.postulaciones
+        .filter((p) => p.formularioId === formularioId)
+        .sort((a, b) => b.creadaEn.localeCompare(a.creadaEn))
+        .map((p) => ({
+          ...p,
+          archivos: Object.fromEntries(Object.entries(p.archivos).map(([preguntaId, nombre]) => {
+            const url = archivos.get(`post:${p.id}:${preguntaId}`) ?? ''
+            return [preguntaId, { nombre, ver: url, descarga: url }]
+          })),
+        }))
+    },
+
+    async invitarEntrevista(id) {
+      const e = leer()
+      exigirAdmin(e)
+      const p = e.postulaciones.find((x) => x.id === id)
+      if (!p) throw new Error('Postulación no encontrada')
+      const f = e.formularios.find((x) => x.id === p.formularioId)
+      if (!f?.enlaceAgenda) throw new Error('Este formulario no tiene enlace de agenda. Agrégalo al editar el formulario.')
+      p.invitadaEn = new Date().toISOString()
+      if (p.estado === 'nueva' || p.estado === 'en_proceso') p.estado = 'entrevista'
+      guardar(e)
+    },
+
+    async actualizarPostulacion(id, estado, notas) {
+      const e = leer()
+      exigirAdmin(e)
+      const p = e.postulaciones.find((x) => x.id === id)
+      if (!p) throw new Error('Postulación no encontrada')
+      p.estado = estado
+      p.notas = notas
+      guardar(e)
+    },
+
     async listarEmpleados() {
       const e = leer()
       exigirAdmin(e)
@@ -256,6 +518,7 @@ export function crearDemoApi(): Api {
     async editarEmpleado(id, cambios: CambiosEmpleado) {
       const e = leer()
       exigirAdmin(e)
+      if (cambios.supervisorId === id) throw new Error('Una persona no puede ser su propio supervisor')
       Object.assign(buscar(e, id).empleado, cambios)
       guardar(e)
     },
@@ -301,7 +564,7 @@ export function crearDemoApi(): Api {
           id: crypto.randomUUID(), rol: d.rol, activo: true, nombres: d.nombres,
           apellidos: d.apellidos, ci: '', rif: '', fechaNacimiento: '', fechaIngreso: d.fechaIngreso,
           correoPersonal: '', correoCorporativo: correo, telefono: '', pais: '', ciudad: '',
-          cargo: d.cargo, perfilCompleto: false,
+          cargo: d.cargo, perfilCompleto: false, supervisorId: '',
         },
         financieros: { ...FINANCIEROS_VACIOS },
         preferencias: { ...PREFERENCIAS_VACIAS },

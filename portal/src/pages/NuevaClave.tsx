@@ -32,7 +32,7 @@ export default function NuevaClave() {
   return (
     <div className="acceso">
       <section className="acceso-marca">
-        <img src="/logo-blanco.png" alt="Val-u" />
+        <img src="/logo-blanco.webp" alt="Val-u" />
         <h1>Directorio de empleados</h1>
       </section>
       <section className="acceso-formulario">

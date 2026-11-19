@@ -5,6 +5,7 @@ import { useAuth } from '../auth'
 // Accesos rápidos del modo demostración (cuentas ficticias de demoApi.ts).
 const ACCESOS_DEMO = [
   { texto: 'Admin', correo: 'admin.demo@demo.test' },
+  { texto: 'Supervisor', correo: 'marco.ejemplo@demo.test' },
   { texto: 'Empleada', correo: 'elena.prueba@demo.test' },
   { texto: 'Nuevo ingreso', correo: 'nuevo.ingreso@demo.test' },
 ]
@@ -48,7 +49,7 @@ export default function Login() {
   return (
     <div className="acceso">
       <section className="acceso-marca">
-        <img src="/logo-blanco.png" alt="Val-u" />
+        <img src="/logo-blanco.webp" alt="Val-u" />
         <h1>Directorio de empleados</h1>
         <p>Un solo lugar para conocernos mejor.</p>
       </section>
@@ -91,6 +92,7 @@ export default function Login() {
               </div>
             </div>
           )}
+          <p className="ayuda" style={{ marginTop: 14 }}><a href="/privacidad">Política de privacidad</a></p>
         </form>
       </section>
     </div>

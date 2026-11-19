@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['logo-original.png', 'logo-blanco.png', 'fonts/*.woff2'],
+      includeAssets: ['logo-blanco.webp', 'fonts/*.woff2'],
       manifest: {
         name: 'Directorio de Empleados Val-u',
         short_name: 'Val-u',

@@ -18,6 +18,96 @@ export interface Empleado {
   ciudad: string
   cargo: string
   perfilCompleto: boolean
+  supervisorId: string
+}
+
+export type EstadoVacaciones = 'pendiente' | 'aprobada' | 'rechazada' | 'cancelada'
+
+export interface SolicitudVacaciones {
+  id: string
+  empleadoId: string
+  empleadoNombre: string
+  fechaInicio: string
+  fechaFin: string
+  dias: number
+  pocaAnticipacion: boolean
+  nota: string
+  estado: EstadoVacaciones
+  motivoRechazo: string
+  creadaEn: string
+}
+
+export type TipoFormulario = 'equipo_interno' | 'profesor' | 'honorarios'
+export type Modalidad = 'tiempo_completo' | 'medio_tiempo' | 'proyecto'
+export type EstadoFormulario = 'borrador' | 'publicado' | 'cerrado'
+export type EstadoPostulacion = 'nueva' | 'en_proceso' | 'entrevista' | 'descartada' | 'contratada'
+export type TipoPregunta =
+  | 'texto' | 'texto_largo' | 'correo' | 'telefono' | 'numero'
+  | 'etiquetas' | 'si_no' | 'opciones' | 'archivo' | 'imagen'
+
+// Todas las respuestas viajan como texto: 'si' o 'no', etiquetas separadas por coma, etc.
+export type Respuestas = Record<string, string>
+
+export interface Pregunta {
+  id: string
+  etiqueta: string
+  tipo: TipoPregunta
+  obligatoria: boolean
+  ayuda?: string
+  opciones?: string[]
+  // Para si_no: si responde Sí, se pide este detalle (se guarda en la clave "{id}__texto").
+  textoSiSi?: string
+  // Solo se muestra en formularios de estos tipos.
+  aplicaA?: TipoFormulario[]
+  // Solo se muestra si otra pregunta tiene esta respuesta.
+  visibleSi?: { pregunta: string; respuesta: string }
+}
+
+export interface FormularioReclutamiento {
+  id: string
+  slug: string
+  titulo: string
+  cargo: string
+  tipo: TipoFormulario
+  modalidad: Modalidad
+  estado: EstadoFormulario
+  enlaceAgenda: string
+  preguntas: Pregunta[]
+  creadoEn: string
+  totalPostulaciones: number
+}
+
+export type BorradorFormulario = Pick<
+  FormularioReclutamiento, 'titulo' | 'cargo' | 'tipo' | 'modalidad' | 'enlaceAgenda' | 'preguntas'
+> & { id?: string }
+
+export interface ArchivoPostulacion {
+  nombre: string
+  ver: string
+  descarga: string
+}
+
+export interface Postulacion {
+  id: string
+  formularioId: string
+  nombre: string
+  correo: string
+  respuestas: Respuestas
+  archivos: Record<string, ArchivoPostulacion>
+  estado: EstadoPostulacion
+  notas: string
+  creadaEn: string
+  // Cuándo se le envió la invitación a entrevista (vacío si aún no).
+  invitadaEn: string
+  // Constancia de que aceptó la política de privacidad: cuándo y qué versión.
+  aceptoPrivacidadEn: string
+  versionPrivacidad: string
+}
+
+export interface MiembroEquipo {
+  id: string
+  nombre: string
+  cargo: string
 }
 
 export interface Financieros {

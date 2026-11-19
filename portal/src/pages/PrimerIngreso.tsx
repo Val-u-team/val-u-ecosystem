@@ -78,7 +78,8 @@ export default function PrimerIngreso() {
       </div>
       <p className="suave">
         Completa esta información una sola vez. Más adelante, los datos personales y de pago se
-        cambian enviando una solicitud al administrador.
+        cambian enviando una solicitud al administrador. Conoce cómo cuidamos tus datos en nuestra{' '}
+        <a href="/privacidad" target="_blank" rel="noreferrer">política de privacidad</a>.
       </p>
 
       <div className="pasos" aria-label="Progreso">

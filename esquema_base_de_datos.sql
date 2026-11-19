@@ -25,6 +25,7 @@ create table empleados (
   ciudad             text,
   cargo              text not null,
   perfil_completo    boolean not null default false,
+  supervisor_id      uuid references empleados(id),        -- quien aprueba sus vacaciones
   creado_en          timestamptz not null default now()
 );
 
@@ -131,9 +132,78 @@ create table avisos_pendientes (
   id           bigint generated always as identity primary key,
   tipo         text not null,               -- 'preferencias_editadas', 'solicitud_nueva', ...
   empleado_id  uuid references empleados,
+  referencia_id uuid,                       -- solicitud o registro al que se refiere el aviso
   enviado      boolean not null default false,
   creado_en    timestamptz not null default now()
 );
+
+-- 9. Vacaciones. La política (12 días desde los 6 meses, +2 por año hasta 20, feriados,
+-- aviso de 10 a 15 días hábiles) se calcula en la app; aquí se guardan las solicitudes
+-- y se aplican los límites básicos. PENDIENTE: replicar el cálculo de saldo en el servidor.
+create table vacaciones_solicitudes (
+  id                 uuid primary key default gen_random_uuid(),
+  empleado_id        uuid not null references empleados on delete restrict,
+  empleado_nombre    text not null default '',           -- copia del nombre, la llena un trigger
+  fecha_inicio       date not null,
+  fecha_fin          date not null,
+  dias               integer not null check (dias between 1 and 20),
+  poca_anticipacion  boolean not null default false,
+  nota               text,
+  estado             text not null default 'pendiente'
+                       check (estado in ('pendiente', 'aprobada', 'rechazada', 'cancelada')),
+  motivo_rechazo     text,
+  resuelta_por       uuid references empleados,
+  creada_en          timestamptz not null default now(),
+  resuelta_en        timestamptz,
+  check (fecha_fin >= fecha_inicio)
+);
+
+-- 10. Reclutamiento. El formulario público lo llena gente sin cuenta (rol "anon"):
+-- solo puede LEER formularios publicados y ENVIAR postulaciones; nunca leer las de otros.
+-- Las preguntas viven en un JSON (id, etiqueta, tipo, obligatoria, opciones...).
+create table formularios_reclutamiento (
+  id             uuid primary key default gen_random_uuid(),
+  slug           text not null unique,                   -- va en el enlace público
+  titulo         text not null,
+  cargo          text not null,
+  tipo           text not null check (tipo in ('equipo_interno', 'profesor', 'honorarios')),
+  modalidad      text not null check (modalidad in ('tiempo_completo', 'medio_tiempo', 'proyecto')),
+  estado         text not null default 'borrador' check (estado in ('borrador', 'publicado', 'cerrado')),
+  enlace_agenda  text check (enlace_agenda is null or enlace_agenda like 'https://%'),  -- Calendly
+  preguntas      jsonb not null default '[]',
+  creado_por     uuid references empleados,
+  creado_en      timestamptz not null default now()
+);
+
+create table postulaciones (
+  id             uuid primary key,                       -- lo genera la página pública para nombrar los archivos
+  formulario_id  uuid not null references formularios_reclutamiento on delete restrict,
+  nombre         text not null default '' check (length(nombre) <= 200),
+  correo         text not null default '' check (length(correo) <= 200),
+  respuestas     jsonb not null default '{}' check (octet_length(respuestas::text) <= 20000),
+  archivos       jsonb not null default '{}' check (octet_length(archivos::text) <= 5000),  -- pregunta -> {ruta, nombre}
+  estado         text not null default 'nueva'
+                   check (estado in ('nueva', 'en_proceso', 'entrevista', 'descartada', 'contratada')),
+  notas          text,
+  invitada_en    timestamptz,                            -- cuándo se le envió la invitación a entrevista
+  -- Constancia del consentimiento: la hora la pone el servidor; la versión la manda la página.
+  acepto_privacidad_en timestamptz,
+  version_privacidad   text check (version_privacidad is null or length(version_privacidad) <= 50),
+  creada_en      timestamptz not null default now()
+);
+
+-- Índices. Postgres indexa las claves primarias y únicas, pero NO las claves foráneas:
+-- estos cubren las búsquedas que hace la app (por empleado, por formulario, por estado).
+create index idx_empleados_supervisor      on empleados (supervisor_id);
+create index idx_documentos_empleado       on documentos (empleado_id, tipo, subido_en desc);
+create index idx_solicitudes_empleado      on solicitudes_cambio (empleado_id, estado);
+create index idx_solicitudes_estado        on solicitudes_cambio (estado, creada_en);
+create index idx_vacaciones_empleado       on vacaciones_solicitudes (empleado_id, fecha_inicio);
+create index idx_vacaciones_estado         on vacaciones_solicitudes (estado, fecha_inicio);
+create index idx_formularios_estado        on formularios_reclutamiento (estado);
+create index idx_postulaciones_formulario  on postulaciones (formulario_id, creada_en desc);
+create index idx_avisos_sin_enviar         on avisos_pendientes (creado_en) where not enviado;
+create index idx_auditoria_registro        on auditoria (registro_id, creada_en desc);
 
 -- Funciones de apoyo -----------------------------------------------------
 
@@ -143,6 +213,143 @@ language sql stable security definer set search_path = public as $$
     select 1 from empleados where id = auth.uid() and rol = 'admin' and activo
   )
 $$;
+
+-- ¿La persona autenticada es el supervisor (activo) de este empleado?
+create function es_supervisor_de(p_empleado uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from empleados where id = auth.uid() and activo)
+     and exists (select 1 from empleados where id = p_empleado and supervisor_id = auth.uid())
+$$;
+
+-- Datos mínimos de las personas que supervisa quien llama (no expone el resto de la ficha).
+create function mi_equipo() returns table (id uuid, nombres text, apellidos text, cargo text)
+language sql stable security definer set search_path = public as $$
+  select e.id, e.nombres, e.apellidos, e.cargo
+    from empleados e
+   where e.supervisor_id = auth.uid() and e.activo
+     and exists (select 1 from empleados yo where yo.id = auth.uid() and yo.activo)
+$$;
+
+-- Antes de guardar una solicitud de vacaciones: nombre, estado inicial, fecha futura,
+-- sin cruces con otras solicitudes vigentes, y aviso para el supervisor.
+create function preparar_vacaciones() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  select nombres || ' ' || apellidos into new.empleado_nombre from empleados where id = new.empleado_id;
+  new.estado := 'pendiente';
+  new.motivo_rechazo := null;
+  new.resuelta_por := null;
+  new.resuelta_en := null;
+  if new.fecha_inicio <= current_date then
+    raise exception 'La fecha de inicio debe ser posterior a hoy';
+  end if;
+  if exists (
+    select 1 from vacaciones_solicitudes v
+     where v.empleado_id = new.empleado_id and v.estado in ('pendiente', 'aprobada')
+       and v.fecha_inicio <= new.fecha_fin and v.fecha_fin >= new.fecha_inicio
+  ) then
+    raise exception 'Ya tienes una solicitud que se cruza con estas fechas';
+  end if;
+  insert into avisos_pendientes (tipo, empleado_id, referencia_id)
+  values ('vacaciones_solicitada', new.empleado_id, new.id);
+  return new;
+end $$;
+
+create trigger trg_preparar_vacaciones
+  before insert on vacaciones_solicitudes
+  for each row execute function preparar_vacaciones();
+
+create function cancelar_vacaciones(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update vacaciones_solicitudes set estado = 'cancelada', resuelta_en = now()
+   where id = p_id and empleado_id = auth.uid() and estado = 'pendiente';
+  if not found then raise exception 'Solo puedes cancelar solicitudes pendientes'; end if;
+end $$;
+
+-- Aprueba o rechaza: el supervisor de la persona o un administrador, nunca la propia solicitud.
+create function resolver_vacaciones(p_id uuid, p_aprobar boolean, p_motivo text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v vacaciones_solicitudes;
+begin
+  select * into v from vacaciones_solicitudes where id = p_id and estado = 'pendiente' for update;
+  if not found then raise exception 'Solicitud no disponible'; end if;
+  if v.empleado_id = auth.uid() then raise exception 'No puedes resolver tu propia solicitud'; end if;
+  if not (es_admin() or es_supervisor_de(v.empleado_id)) then
+    raise exception 'No eres supervisor de esta persona';
+  end if;
+  if not p_aprobar and coalesce(trim(p_motivo), '') = '' then
+    raise exception 'Indica el motivo del rechazo';
+  end if;
+
+  update vacaciones_solicitudes
+     set estado = case when p_aprobar then 'aprobada' else 'rechazada' end,
+         motivo_rechazo = case when p_aprobar then null else p_motivo end,
+         resuelta_por = auth.uid(), resuelta_en = now()
+   where id = p_id;
+
+  insert into avisos_pendientes (tipo, empleado_id, referencia_id)
+  values ('vacaciones_resuelta', v.empleado_id, p_id);
+  insert into auditoria (usuario_id, accion, tabla, registro_id)
+  values (auth.uid(), case when p_aprobar then 'vacaciones_aprobadas' else 'vacaciones_rechazadas' end,
+          'vacaciones_solicitudes', p_id);
+end $$;
+
+-- ¿El formulario existe y está publicado? (lo usa la política de envío de postulaciones)
+create function formulario_publicado(p_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from formularios_reclutamiento where id = p_id and estado = 'publicado')
+$$;
+
+-- Al recibir una postulación: se fuerzan los valores iniciales (quien envía no decide el estado)
+-- y se encola el aviso para el administrador. El candidato NO recibe el enlace de agenda aquí:
+-- eso lo decide el administrador con invitar_a_entrevista().
+create function preparar_postulacion() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.estado := 'nueva';
+  new.notas := null;
+  new.invitada_en := null;
+  new.creada_en := now();
+  -- Sin aceptar la política de privacidad no se guarda la postulación (aunque se salten la página).
+  if coalesce(trim(new.version_privacidad), '') = '' then
+    raise exception 'Debes aceptar la política de privacidad';
+  end if;
+  new.acepto_privacidad_en := now();
+  insert into avisos_pendientes (tipo, referencia_id) values ('postulacion_nueva', new.id);
+  return new;
+end $$;
+
+create trigger trg_preparar_postulacion
+  before insert on postulaciones
+  for each row execute function preparar_postulacion();
+
+-- Invita a una persona a entrevista: marca la fecha, pasa la postulación a "entrevista" y encola
+-- el correo que lleva el enlace de agenda del formulario (el envío real depende del servicio de correo).
+create function invitar_a_entrevista(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  p postulaciones;
+  enlace text;
+begin
+  if not es_admin() then raise exception 'Solo administradores'; end if;
+  select * into p from postulaciones where id = p_id for update;
+  if not found then raise exception 'Postulación no encontrada'; end if;
+  select enlace_agenda into enlace from formularios_reclutamiento where id = p.formulario_id;
+  if enlace is null then
+    raise exception 'Este formulario no tiene enlace de agenda';
+  end if;
+
+  update postulaciones
+     set invitada_en = now(),
+         estado = case when estado in ('nueva', 'en_proceso') then 'entrevista' else estado end
+   where id = p_id;
+
+  insert into avisos_pendientes (tipo, referencia_id) values ('postulacion_invitacion', p_id);
+  insert into auditoria (usuario_id, accion, tabla, registro_id)
+  values (auth.uid(), 'postulacion_invitada', 'postulaciones', p_id);
+end $$;
 
 -- Primer inicio de sesión: el empleado completa sus datos una sola vez.
 -- Lo hace una función porque RLS no puede limitar columnas (así nadie
@@ -236,6 +443,9 @@ alter table documentos         enable row level security;
 alter table solicitudes_cambio enable row level security;
 alter table auditoria          enable row level security;
 alter table avisos_pendientes  enable row level security;
+alter table vacaciones_solicitudes enable row level security;
+alter table formularios_reclutamiento enable row level security;
+alter table postulaciones enable row level security;
 
 -- Empleados: ver el propio perfil o todos si es admin. Editar: solo admin
 -- (el empleado usa completar_perfil o solicitudes de cambio).
@@ -267,9 +477,35 @@ create policy sol_ver    on solicitudes_cambio for select using (empleado_id = a
 create policy sol_crear  on solicitudes_cambio for insert with check (empleado_id = auth.uid() and estado = 'pendiente');
 create policy sol_admin  on solicitudes_cambio for update using (es_admin()) with check (es_admin());
 
+-- Vacaciones: cada persona ve las suyas; el supervisor, las de su equipo; el admin, todas.
+-- Crear: solo las propias. Aprobar, rechazar y cancelar: solo mediante las funciones.
+create policy vac_ver   on vacaciones_solicitudes for select
+  using (empleado_id = auth.uid() or es_admin() or es_supervisor_de(empleado_id));
+create policy vac_crear on vacaciones_solicitudes for insert
+  with check (empleado_id = auth.uid());
+
+-- Reclutamiento: cualquiera puede ver formularios PUBLICADOS y enviar una postulación a uno
+-- publicado; el administrador gestiona todo. Nadie sin sesión puede leer postulaciones.
+create policy form_ver     on formularios_reclutamiento for select to anon, authenticated
+  using (estado = 'publicado' or es_admin());
+create policy form_admin   on formularios_reclutamiento for all to authenticated
+  using (es_admin()) with check (es_admin());
+create policy post_enviar  on postulaciones for insert to anon, authenticated
+  with check (formulario_publicado(formulario_id));
+create policy post_admin   on postulaciones for all to authenticated
+  using (es_admin()) with check (es_admin());
+
 -- Auditoría y avisos: solo lectura para admin (se escriben desde funciones).
 create policy aud_ver  on auditoria         for select using (es_admin());
 create policy avi_ver  on avisos_pendientes for select using (es_admin());
+
+-- Almacenamiento de postulaciones: bucket privado "postulaciones" (public = false), con límite de
+-- 5 MB por archivo y solo application/pdf, image/jpeg, image/png, image/webp (se configura al crearlo).
+-- Cualquiera puede SUBIR; solo el administrador puede VER.
+-- create policy post_obj_subir on storage.objects for insert to anon, authenticated
+--   with check (bucket_id = 'postulaciones');
+-- create policy post_obj_ver   on storage.objects for select to authenticated
+--   using (bucket_id = 'postulaciones' and es_admin());
 
 -- Almacenamiento: bucket privado "documentos", carpeta por empleado.
 -- (Se crea desde Supabase: public = false.)

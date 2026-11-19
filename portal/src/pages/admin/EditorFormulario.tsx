@@ -1,0 +1,242 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useAuth } from '../../auth'
+import CamposPostulacion from '../../components/CamposPostulacion'
+import {
+  MODALIDADES, PREGUNTAS_FIJAS, TIPOS_FORMULARIO, TIPOS_PREGUNTA, enlaceValido, etiquetaDe,
+  preguntasPorDefecto,
+} from '../../lib/reclutamiento'
+import type { FormularioReclutamiento, Modalidad, Pregunta, Respuestas, TipoFormulario, TipoPregunta } from '../../types'
+
+export default function EditorFormulario() {
+  const { id } = useParams()
+  const { api } = useAuth()
+  const navegar = useNavigate()
+  const [cargando, setCargando] = useState(Boolean(id))
+  const [existente, setExistente] = useState<FormularioReclutamiento | null>(null)
+  const [titulo, setTitulo] = useState('')
+  const [cargo, setCargo] = useState('')
+  const [tipo, setTipo] = useState<TipoFormulario>('equipo_interno')
+  const [modalidad, setModalidad] = useState<Modalidad>('tiempo_completo')
+  const [enlaceAgenda, setEnlaceAgenda] = useState('')
+  const [preguntas, setPreguntas] = useState<Pregunta[]>(preguntasPorDefecto)
+  const [nuevaEtiqueta, setNuevaEtiqueta] = useState('')
+  const [nuevoTipo, setNuevoTipo] = useState<TipoPregunta>('texto')
+  const [vista, setVista] = useState(false)
+  const [respuestasVista, setRespuestasVista] = useState<Respuestas>({})
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
+
+  useEffect(() => {
+    if (!id) return
+    api.obtenerFormulario(id).then((f) => {
+      setExistente(f); setTitulo(f.titulo); setCargo(f.cargo); setTipo(f.tipo)
+      setModalidad(f.modalidad); setEnlaceAgenda(f.enlaceAgenda); setPreguntas(f.preguntas)
+    }).catch((e: Error) => setError(e.message)).finally(() => setCargando(false))
+  }, [api, id])
+
+  if (cargando) return <p className="suave">Cargando…</p>
+
+  const cambiar = (i: number, cambios: Partial<Pregunta>) =>
+    setPreguntas(preguntas.map((p, j) => (j === i ? { ...p, ...cambios } : p)))
+
+  const mover = (i: number, delta: -1 | 1) => {
+    const j = i + delta
+    if (j < 0 || j >= preguntas.length) return
+    const copia = [...preguntas]
+    ;[copia[i], copia[j]] = [copia[j], copia[i]]
+    setPreguntas(copia)
+  }
+
+  const agregar = () => {
+    const etiqueta = nuevaEtiqueta.trim()
+    if (!etiqueta) return
+    const base: Pregunta = {
+      id: `p_${Math.random().toString(36).slice(2, 8)}`, etiqueta, tipo: nuevoTipo, obligatoria: false,
+    }
+    setPreguntas([...preguntas, nuevoTipo === 'opciones' ? { ...base, opciones: ['Opción 1', 'Opción 2'] } : base])
+    setNuevaEtiqueta('')
+  }
+
+  const guardar = async (publicar: boolean) => {
+    setError('')
+    if (!titulo.trim() || !cargo.trim()) return setError('Escribe el título del formulario y el título del cargo.')
+    if (enlaceAgenda.trim() && !enlaceValido(enlaceAgenda.trim())) {
+      return setError('El enlace de agenda debe empezar con https:// (por ejemplo, tu enlace de Calendly).')
+    }
+    const mala = preguntas.find((p) => !p.etiqueta.trim() || (p.tipo === 'opciones' && (p.opciones ?? []).filter(Boolean).length < 2))
+    if (mala) return setError(`Revisa la pregunta "${mala.etiqueta || '(sin texto)'}": necesita texto y, si es de opciones, al menos dos.`)
+    setGuardando(true)
+    try {
+      const guardado = await api.guardarFormulario({
+        id, titulo, cargo, tipo, modalidad, enlaceAgenda,
+        preguntas: preguntas.map((p) => ({ ...p, etiqueta: p.etiqueta.trim(), opciones: p.opciones?.map((o) => o.trim()).filter(Boolean) })),
+      })
+      if (publicar) await api.cambiarEstadoFormulario(guardado, 'publicado')
+      navegar('/reclutamiento')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el formulario')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <>
+      <p><Link to="/reclutamiento">← Volver a reclutamiento</Link></p>
+      <h1>{id ? 'Editar formulario' : 'Nuevo formulario'}</h1>
+
+      <form onSubmit={(ev: FormEvent) => { ev.preventDefault(); void guardar(false) }}>
+        <div className="tarjeta">
+          <h2>Datos del formulario</h2>
+          <div className="rejilla-2">
+            <div className="campo">
+              <label htmlFor="tipo">Formulario para</label>
+              <select id="tipo" value={tipo} onChange={(e) => setTipo(e.target.value as TipoFormulario)}>
+                {TIPOS_FORMULARIO.map((t) => <option key={t.valor} value={t.valor}>{t.etiqueta}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label htmlFor="modalidad">Modalidad</label>
+              <select id="modalidad" value={modalidad} onChange={(e) => setModalidad(e.target.value as Modalidad)}>
+                {MODALIDADES.map((m) => <option key={m.valor} value={m.valor}>{m.etiqueta}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label htmlFor="titulo">Título del formulario</label>
+              <input id="titulo" value={titulo} maxLength={120} placeholder="Ej.: Buscamos Diseñador/a Gráfico/a" onChange={(e) => setTitulo(e.target.value)} />
+            </div>
+            <div className="campo">
+              <label htmlFor="cargo">Título del cargo</label>
+              <input id="cargo" value={cargo} maxLength={120} placeholder="Ej.: Diseñador/a gráfico/a" onChange={(e) => setCargo(e.target.value)} />
+            </div>
+          </div>
+          <div className="campo">
+            <label htmlFor="agenda">Enlace de agenda para entrevistas (Calendly)</label>
+            <input id="agenda" type="url" value={enlaceAgenda} placeholder="https://calendly.com/tu-usuario/entrevista" onChange={(e) => setEnlaceAgenda(e.target.value)} />
+            <div className="ayuda">
+              No se muestra al terminar el formulario. Cuando te interese el perfil de una persona, un botón en su
+              postulación le envía este enlace para que elija día y hora. Tú defines tu disponibilidad dentro de Calendly.
+            </div>
+          </div>
+        </div>
+
+        <div className="tarjeta">
+          <h2>Preguntas ({preguntas.length})</h2>
+          {existente && existente.totalPostulaciones > 0 && (
+            <p className="nota-amarilla">
+              Este formulario ya tiene {existente.totalPostulaciones} {existente.totalPostulaciones === 1 ? 'postulación' : 'postulaciones'}.
+              Si eliminas preguntas, las respuestas anteriores a ellas dejarán de mostrarse.
+            </p>
+          )}
+          {preguntas.map((p, i) => {
+            const fija = PREGUNTAS_FIJAS.includes(p.id)
+            const esPropia = p.id.startsWith('p_')
+            const ocultaPorTipo = p.aplicaA && !p.aplicaA.includes(tipo)
+            return (
+              <div className="pregunta-editor" key={p.id}>
+                <div className="campo" style={{ flex: 1 }}>
+                  <label htmlFor={`e-${p.id}`}>Pregunta {i + 1}</label>
+                  <input id={`e-${p.id}`} value={p.etiqueta} onChange={(e) => cambiar(i, { etiqueta: e.target.value })} />
+                  <div className="ayuda">
+                    {esPropia
+                      ? (
+                        <select aria-label="Tipo de respuesta" value={p.tipo} style={{ width: 'auto' }}
+                          onChange={(e) => cambiar(i, { tipo: e.target.value as TipoPregunta })}>
+                          {TIPOS_PREGUNTA.map((t) => <option key={t.valor} value={t.valor}>{t.etiqueta}</option>)}
+                        </select>
+                      )
+                      : etiquetaDe(TIPOS_PREGUNTA, p.tipo)}
+                    {p.aplicaA && ` · Solo para ${p.aplicaA.map((a) => etiquetaDe(TIPOS_FORMULARIO, a).toLowerCase()).join(', ')}`}
+                    {ocultaPorTipo && ' (no se mostrará en este tipo de formulario)'}
+                    {p.visibleSi && ' · Se muestra solo si responde Sí a la pregunta sobre la computadora'}
+                  </div>
+                  {p.tipo === 'opciones' && (
+                    <input aria-label="Opciones separadas por comas" style={{ marginTop: 6 }}
+                      value={(p.opciones ?? []).join(', ')}
+                      placeholder="Opciones separadas por comas"
+                      onChange={(e) => cambiar(i, { opciones: e.target.value.split(',').map((o) => o.trimStart()) })} />
+                  )}
+                  {p.tipo === 'si_no' && (
+                    <label className="opcion" style={{ marginTop: 6 }}>
+                      <input type="checkbox" checked={Boolean(p.textoSiSi)}
+                        onChange={(e) => cambiar(i, { textoSiSi: e.target.checked ? '¿Cuál? Indica el detalle' : undefined })} />
+                      Pedir un detalle si responde Sí
+                    </label>
+                  )}
+                  {p.tipo === 'si_no' && p.textoSiSi && (
+                    <input aria-label="Texto del detalle" style={{ marginTop: 6 }} value={p.textoSiSi}
+                      onChange={(e) => cambiar(i, { textoSiSi: e.target.value })} />
+                  )}
+                </div>
+                <div className="pregunta-controles">
+                  <label className="opcion">
+                    <input type="checkbox" checked={p.obligatoria} disabled={fija}
+                      onChange={(e) => cambiar(i, { obligatoria: e.target.checked })} />
+                    Obligatoria
+                  </label>
+                  <div className="acciones">
+                    <button type="button" className="secundario chico" aria-label="Subir pregunta" disabled={i === 0} onClick={() => mover(i, -1)}>↑</button>
+                    <button type="button" className="secundario chico" aria-label="Bajar pregunta" disabled={i === preguntas.length - 1} onClick={() => mover(i, 1)}>↓</button>
+                    <button type="button" className="peligro chico" disabled={fija}
+                      title={fija ? 'Esta pregunta identifica a la persona y no se puede quitar' : undefined}
+                      onClick={() => setPreguntas(preguntas.filter((_, j) => j !== i))}>Eliminar</button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+
+          <h3>Agregar una pregunta</h3>
+          <div className="rejilla-2">
+            <div className="campo">
+              <label htmlFor="nueva-etiqueta">Texto de la pregunta</label>
+              <input id="nueva-etiqueta" value={nuevaEtiqueta} onChange={(e) => setNuevaEtiqueta(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregar() } }} />
+            </div>
+            <div className="campo">
+              <label htmlFor="nuevo-tipo">Tipo de respuesta</label>
+              <select id="nuevo-tipo" value={nuevoTipo} onChange={(e) => setNuevoTipo(e.target.value as TipoPregunta)}>
+                {TIPOS_PREGUNTA.map((t) => <option key={t.valor} value={t.valor}>{t.etiqueta}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="acciones">
+            <button type="button" className="secundario" disabled={!nuevaEtiqueta.trim()} onClick={agregar}>Agregar pregunta</button>
+            <button type="button" className="secundario" onClick={() => {
+              if (window.confirm('¿Volver a las preguntas predeterminadas? Se perderán tus cambios en las preguntas.')) setPreguntas(preguntasPorDefecto())
+            }}>Restablecer preguntas</button>
+          </div>
+        </div>
+
+        <div className="tarjeta">
+          <div className="cabecera-pagina">
+            <h2 style={{ margin: 0 }}>Vista previa</h2>
+            <button type="button" className="secundario chico" onClick={() => setVista(!vista)}>{vista ? 'Ocultar' : 'Mostrar'}</button>
+          </div>
+          {vista && (
+            <div className="vista-previa">
+              <p className="suave">Así lo verá la persona. Aquí nada se guarda ni se envía.</p>
+              <CamposPostulacion
+                preguntas={preguntas} tipo={tipo} respuestas={respuestasVista} archivos={{}} errores={{}}
+                onRespuesta={(pid, v) => setRespuestasVista({ ...respuestasVista, [pid]: v })}
+                onArchivo={() => undefined}
+              />
+            </div>
+          )}
+        </div>
+
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="acciones">
+          <button type="submit" className="secundario" disabled={guardando}>
+            {existente?.estado === 'publicado' ? 'Guardar cambios' : 'Guardar borrador'}
+          </button>
+          {existente?.estado !== 'publicado' && (
+            <button type="button" disabled={guardando} onClick={() => void guardar(true)}>Guardar y publicar</button>
+          )}
+        </div>
+      </form>
+    </>
+  )
+}

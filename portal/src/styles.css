@@ -120,6 +120,16 @@ a { color: var(--azul); }
   margin-bottom: 16px;
 }
 .rejilla { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.pie { text-align: center; padding: 0 16px 32px; font-size: 0.85rem; }
+.entrevista { border-top: 1px solid var(--borde); margin-top: 16px; padding-top: 12px; }
+.pregunta-editor { display: flex; gap: 16px; align-items: flex-start; border-bottom: 1px solid var(--borde); padding: 12px 0; flex-wrap: wrap; }
+.pregunta-editor .campo { min-width: 260px; margin-bottom: 0; }
+.pregunta-controles { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding-top: 22px; }
+.vista-previa { border: 2px dashed var(--borde); border-radius: var(--radio); padding: 16px; margin-top: 12px; }
+.opcion { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; font-size: 1rem; margin: 0 14px 0 0; cursor: pointer; }
+.opcion input { width: auto; margin: 0; }
+.trampa { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.rejilla-cifras { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .rejilla-2 { display: grid; gap: 14px 20px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 
 /* Formularios */
@@ -188,6 +198,8 @@ button.enlace { background: none; color: var(--azul); padding: 0; text-decoratio
 .estado.activo, .estado.aprobada { background: #dff4e8; color: var(--ok); }
 .estado.baja, .estado.rechazada { background: #fbe3e1; color: var(--peligro); }
 .estado.pendiente { background: #fff1c2; color: #7a5a00; }
+.estado.cancelada { background: #e6edf5; color: var(--texto-suave); }
+.nota-amarilla { background: #fff8dc; border: 1px solid var(--amarillo); border-radius: 10px; padding: 10px 12px; font-size: 0.9rem; }
 
 .tabla-envoltura { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

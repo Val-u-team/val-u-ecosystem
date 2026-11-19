@@ -1,10 +1,11 @@
 import type {
-  Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
-  FichaCompleta, Preferencias, Solicitud,
+  BorradorFormulario, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, EstadoFormulario,
+  EstadoPostulacion, FichaAdmin, FichaCompleta, FormularioReclutamiento, MiembroEquipo, Postulacion,
+  Preferencias, Respuestas, Solicitud, SolicitudVacaciones,
 } from '../types'
 
 export type CambiosEmpleado = Partial<
-  Pick<Empleado, 'nombres' | 'apellidos' | 'cargo' | 'fechaIngreso' | 'pais' | 'ciudad' | 'telefono' | 'rol'>
+  Pick<Empleado, 'nombres' | 'apellidos' | 'cargo' | 'fechaIngreso' | 'pais' | 'ciudad' | 'telefono' | 'rol' | 'supervisorId'>
 >
 
 export interface Api {
@@ -24,6 +25,30 @@ export interface Api {
   crearSolicitud(campo: string, valorNuevo: string): Promise<void>
   misSolicitudes(): Promise<Solicitud[]>
 
+  // Vacaciones
+  misVacaciones(): Promise<SolicitudVacaciones[]>
+  solicitarVacaciones(inicio: string, fin: string, dias: number, pocaAnticipacion: boolean, nota: string): Promise<void>
+  cancelarVacaciones(id: string): Promise<void>
+  miEquipo(): Promise<MiembroEquipo[]>
+  vacacionesDelEquipo(): Promise<SolicitudVacaciones[]>
+  resolverVacaciones(id: string, aprobar: boolean, motivo: string): Promise<void>
+
+  // Reclutamiento: parte pública (sin iniciar sesión)
+  formularioPublico(slug: string): Promise<FormularioReclutamiento | null>
+  enviarPostulacion(
+    slug: string, respuestas: Respuestas, archivos: Record<string, File>, versionPrivacidad: string,
+  ): Promise<void>
+
+  // Reclutamiento: administración
+  listarFormularios(): Promise<FormularioReclutamiento[]>
+  obtenerFormulario(id: string): Promise<FormularioReclutamiento>
+  guardarFormulario(f: BorradorFormulario): Promise<string>
+  cambiarEstadoFormulario(id: string, estado: EstadoFormulario): Promise<void>
+  listarPostulaciones(formularioId: string): Promise<Postulacion[]>
+  actualizarPostulacion(id: string, estado: EstadoPostulacion, notas: string): Promise<void>
+  // Envía al candidato el enlace de agenda del formulario (Calendly) para que elija día y hora.
+  invitarEntrevista(postulacionId: string): Promise<void>
+
   // Solo administrador
   listarEmpleados(): Promise<Empleado[]>
   ficha(id: string): Promise<FichaAdmin>
@@ -40,13 +65,18 @@ const hayServidor = Boolean(
   import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY,
 )
 
-// Sin variables de entorno de Supabase, la app corre en modo demostración
-// con datos ficticios guardados en el navegador.
+// Con las variables de Supabase, la app usa el servidor real. Sin ellas, la demostración (datos
+// ficticios en el navegador) solo se permite en desarrollo o si se pidió a propósito con
+// VITE_MODO_DEMO=1 (`npm run build:demo`). En cualquier otro caso la app se niega a arrancar:
+// así un olvido de configuración en producción nunca deja cuentas de demostración abiertas.
 export async function crearApi(): Promise<Api> {
   if (hayServidor) {
     const { crearSupabaseApi } = await import('./supabaseApi')
     return crearSupabaseApi()
   }
-  const { crearDemoApi } = await import('./demoApi')
-  return crearDemoApi()
+  if (import.meta.env.DEV || import.meta.env.VITE_MODO_DEMO === '1') {
+    const { crearDemoApi } = await import('./demoApi')
+    return crearDemoApi()
+  }
+  throw new Error('Falta configurar la conexión con el servidor (VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY).')
 }
