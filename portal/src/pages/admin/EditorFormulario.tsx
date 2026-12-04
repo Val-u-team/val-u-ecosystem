@@ -64,7 +64,7 @@ export default function EditorFormulario() {
     setError('')
     if (!titulo.trim() || !cargo.trim()) return setError('Escribe el título del formulario y el título del cargo.')
     if (enlaceAgenda.trim() && !enlaceValido(enlaceAgenda.trim())) {
-      return setError('El enlace de agenda debe empezar con https:// (por ejemplo, tu enlace de Calendly).')
+      return setError('El enlace de agenda debe empezar con https:// (por ejemplo, un enlace de Google Calendar).')
     }
     const mala = preguntas.find((p) => !p.etiqueta.trim() || (p.tipo === 'opciones' && (p.opciones ?? []).filter(Boolean).length < 2))
     if (mala) return setError(`Revisa la pregunta "${mala.etiqueta || '(sin texto)'}": necesita texto y, si es de opciones, al menos dos.`)
@@ -114,11 +114,11 @@ export default function EditorFormulario() {
             </div>
           </div>
           <div className="campo">
-            <label htmlFor="agenda">Enlace de agenda para entrevistas (Calendly)</label>
-            <input id="agenda" type="url" value={enlaceAgenda} placeholder="https://calendly.com/tu-usuario/entrevista" onChange={(e) => setEnlaceAgenda(e.target.value)} />
+            <label htmlFor="agenda">Enlace de Google Calendar para entrevistas</label>
+            <input id="agenda" type="url" value={enlaceAgenda} placeholder="https://calendar.google.com/calendar/appointments/..." onChange={(e) => setEnlaceAgenda(e.target.value)} />
             <div className="ayuda">
               No se muestra al terminar el formulario. Cuando te interese el perfil de una persona, un botón en su
-              postulación le envía este enlace para que elija día y hora. Tú defines tu disponibilidad dentro de Calendly.
+              postulación le envía este enlace para que elija día y hora. Configura las citas disponibles en Google Calendar.
             </div>
           </div>
         </div>

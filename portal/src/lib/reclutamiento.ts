@@ -59,7 +59,7 @@ export function preguntasPorDefecto(): Pregunta[] {
       etiqueta: '¿Te recomendó alguien de la empresa? (En caso afirmativo, indica quién)',
     },
     { id: 'ciudad', etiqueta: '¿En qué ciudad vives actualmente?', tipo: 'texto', obligatoria: true },
-    { id: 'cv', etiqueta: 'Resumen de tu CV', tipo: 'archivo', obligatoria: true, ayuda: 'PDF o imagen, hasta 5 MB.' },
+    { id: 'cv', etiqueta: 'CV', tipo: 'archivo', obligatoria: true, ayuda: 'PDF, Word, PowerPoint, OpenDocument o imagen, hasta 5 MB.' },
     { id: 'computadora', etiqueta: '¿Tienes computadora?', tipo: 'si_no', obligatoria: true },
     { id: 'tiene_telefono', etiqueta: '¿Tienes teléfono?', tipo: 'si_no', obligatoria: true },
     {
@@ -77,7 +77,7 @@ export function preguntasPorDefecto(): Pregunta[] {
     },
     {
       id: 'expectativa', tipo: 'salario', obligatoria: true,
-      etiqueta: 'Expectativas salariales mensuales o por hora de trabajo',
+      etiqueta: 'Expectativa salarial en USD (mensual o por hora de trabajo)',
     },
   ]
 }
@@ -125,7 +125,7 @@ export const etiquetasDe = (texto: string): string[] =>
   texto.split(',').map((s) => s.trim()).filter(Boolean)
 
 export const TIPOS_ARCHIVO: Record<'archivo' | 'imagen', string> = {
-  archivo: 'application/pdf,image/jpeg,image/png,image/webp',
+  archivo: 'application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,application/vnd.oasis.opendocument.text,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.presentation,image/jpeg,image/png,image/webp',
   imagen: 'image/jpeg,image/png,image/webp',
 }
 export const MAXIMO_BYTES_ARCHIVO = 5 * 1024 * 1024
@@ -146,7 +146,7 @@ export function validarPostulacion(
       const f = archivos[p.id]
       if (!f) { if (p.obligatoria) falta(); continue }
       if (!TIPOS_ARCHIVO[p.tipo].split(',').includes(f.type)) {
-        errores[p.id] = p.tipo === 'imagen' ? 'Sube una imagen JPG, PNG o WEBP.' : 'Sube un PDF o una imagen JPG, PNG o WEBP.'
+        errores[p.id] = p.tipo === 'imagen' ? 'Sube una imagen JPG, PNG o WEBP.' : 'Sube un PDF, archivo Word, PowerPoint, OpenDocument o imagen JPG, PNG o WEBP.'
       } else if (f.size > MAXIMO_BYTES_ARCHIVO) {
         errores[p.id] = 'El archivo supera los 5 MB.'
       }

@@ -26,7 +26,7 @@ ficticios guardados en el navegador. Cuentas de prueba (cualquier contraseña):
 ## Pasar a producción
 
 1. Crear el proyecto en Supabase a nombre de Val-u (plan gratuito para desarrollar; Pro para uso real, por los respaldos).
-2. Ejecutar `esquema_base_de_datos.sql` en el editor SQL y crear los buckets privados `documentos` (cédulas, RIF y fotos de perfil) `postulaciones` (CV y fotos de candidatos) y `pagos` (facturas y comprobantes de retención); en todos, límite de 5 MB y solo PDF o imágenes (con sus políticas, que están comentadas al final del archivo).
+2. Para instalaciones existentes, aplicar primero `supabase/migrations/20261204_cambios_solicitados.sql`; para una instalación nueva, ejecutar `esquema_base_de_datos.sql`. Crear los buckets privados `documentos` (cédulas, RIF y fotos de perfil), `postulaciones` (CV y fotos de candidatos) y `pagos` (facturas y comprobantes de retención), con límite de 5 MB. En `postulaciones`, permitir PDF, Word, PowerPoint, OpenDocument e imágenes (las políticas están comentadas al final del SQL).
 3. Crear el primer administrador a mano: usuario en Authentication y una fila en `empleados` con `rol = 'admin'`.
 4. Desplegar la función `crear-empleado` y configurar el correo SMTP (por ejemplo Resend) con `myval-u.com`.
 5. Copiar `portal/.env.example` a `portal/.env` con la URL y la clave anónima del proyecto.
@@ -53,12 +53,12 @@ El proyecto ya incluye `portal/public/_headers` (seguridad y sin indexación) y 
 
 ## Reclutamiento: formulario público
 
-El administrador crea formularios en **Reclutamiento** (tipo, modalidad, títulos, preguntas, enlace de Calendly) y los publica.
+El administrador crea formularios en **Reclutamiento** (tipo, modalidad, títulos, preguntas, enlace de Google Calendar) y los publica.
 Cada uno tiene un enlace público `/postular/<nombre>` que se abre sin iniciar sesión.
 
 Flujo: la persona envía el formulario y solo ve un agradecimiento (no se le ofrece agenda). El administrador revisa la
 postulación en la plataforma (o recibe el aviso por correo) y, si le interesa el perfil, pulsa **Enviar invitación a entrevista**:
-se registra la invitación y se encola el correo con el enlace de Calendly. Mientras no exista el servicio de correo,
+se registra la invitación y se encola el correo con el enlace de Google Calendar. Mientras no exista el servicio de correo,
 ese mismo panel ofrece **Escribirle desde mi correo**, que abre un mensaje ya redactado con el enlace.
 
 - **Importante con Cloudflare Access:** un sitio protegido con Access pide correo a todo el que entre, así que los candidatos
@@ -71,7 +71,7 @@ ese mismo panel ofrece **Escribirle desde mi correo**, que abre un mensaje ya re
 ## Pagos
 
 El administrador lleva el control mensual en **Pagos**: un registro por persona y por mes (monto base, bono con su concepto,
-total, moneda, estado pendiente o pagado, fecha) más la **factura** y el **comprobante de retención** (PDF o imagen, 5 MB).
+total, moneda, estado pendiente o pagado, fecha) más la **factura** y, opcionalmente, el **comprobante de retención** (PDF o imagen, 5 MB).
 
 - **Preparar mes** crea un pago pendiente por persona activa con el monto del mes anterior (o su compensación mensual).
 - Cada persona ve en **Mis pagos** solo lo que ya está marcado como pagado y descarga sus documentos con su sesión.

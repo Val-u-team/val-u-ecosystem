@@ -126,7 +126,7 @@ export function resumenDelPeriodo(p: Periodo, solicitudes: SolicitudVacaciones[]
   const suma = (estado: SolicitudVacaciones['estado']) =>
     delPeriodo.filter((s) => s.estado === estado).reduce((t, s) => t + s.dias, 0)
   const tomados = suma('aprobada')
-  const pendientes = suma('pendiente')
+  const pendientes = suma('pendiente') + suma('contraoferta_pendiente')
   return {
     ...p,
     tomados,
@@ -176,7 +176,7 @@ export function validarSolicitud(
   }
 
   const choca = existentes.some((s) =>
-    (s.estado === 'pendiente' || s.estado === 'aprobada') && s.fechaInicio <= fin && s.fechaFin >= inicio)
+    (s.estado === 'pendiente' || s.estado === 'contraoferta_pendiente' || s.estado === 'aprobada') && s.fechaInicio <= fin && s.fechaFin >= inicio)
   if (choca) v.errores.push('Ya tienes una solicitud pendiente o aprobada que se cruza con estas fechas.')
 
   const anticipacion = contarHabiles(sumarDias(hoy, 1), sumarDias(inicio, -1))

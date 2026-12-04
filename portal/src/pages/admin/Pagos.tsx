@@ -62,7 +62,7 @@ export default function Pagos() {
     }
     const sinRegistro = (filas ?? []).filter((f) => !f.pago).length
     const pendientes = (filas ?? []).filter((f) => f.pago?.estado === 'pendiente').length
-    const sinDocumentos = pagados.filter((f) => !f.pago!.factura || !f.pago!.retencion).length
+    const sinDocumentos = pagados.filter((f) => !f.pago!.factura).length
     const sinAviso = pagados.filter((f) => !f.pago!.avisoEnviadoEn)
     return { pagado: porMoneda('total'), bonos: porMoneda('bono'), sinRegistro, pendientes, sinDocumentos, sinAviso }
   }, [filas])
@@ -195,7 +195,7 @@ export default function Pagos() {
           <div className="cifra">{resumen.pendientes + resumen.sinRegistro}</div>
           <div className="suave">por pagar ({resumen.sinRegistro} sin registro, {resumen.pendientes} pendientes)</div>
         </div>
-        <div className="tarjeta"><div className="cifra">{resumen.sinDocumentos}</div><div className="suave">pagados sin factura o retención</div></div>
+        <div className="tarjeta"><div className="cifra">{resumen.sinDocumentos}</div><div className="suave">pagados sin factura</div></div>
       </div>
 
       <div className="cabecera-pagina">
@@ -271,7 +271,6 @@ export default function Pagos() {
               </button>
             </div>
           ) : null
-        const hayPagoMovil = Boolean(f && (f.pmBanco || f.pmTelefono || f.pmCi))
         const hayCuenta = Boolean(f && (f.cuentaBanco || f.cuentaNumero || f.cuentaTipo))
         return (
           <div className="fondo-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-pagar">
@@ -296,17 +295,13 @@ export default function Pagos() {
                   {p && dato('Monto', formatoMonto(p.total, p.moneda), 'monto', p.total.toFixed(2))}
                   {dato('Cédula (CI)', datosPago.empleado.ci, 'ci')}
                   {dato('Teléfono', datosPago.empleado.telefono, 'telefono')}
-                  {hayPagoMovil && <h3 style={{ marginTop: 14 }}>Pago móvil</h3>}
-                  {dato('Banco', f?.pmBanco, 'pmBanco')}
-                  {dato('Teléfono del pago móvil', f?.pmTelefono, 'pmTelefono')}
-                  {dato('CI del titular', f?.pmCi, 'pmCi')}
-                  {hayCuenta && <h3 style={{ marginTop: 14 }}>Cuenta bancaria</h3>}
+                  {hayCuenta && <h3 style={{ marginTop: 14 }}>Cuenta bancaria principal</h3>}
                   {dato('Banco', f?.cuentaBanco, 'cuentaBanco')}
                   {dato('Número de cuenta', f?.cuentaNumero, 'cuentaNumero')}
                   {dato('Tipo de cuenta', f?.cuentaTipo, 'cuentaTipo')}
                   {f?.otroMetodoPago && <h3 style={{ marginTop: 14 }}>Otro método de pago</h3>}
                   {dato('Método', f?.otroMetodoPago, 'otro')}
-                  {!hayPagoMovil && !hayCuenta && !f?.otroMetodoPago && (
+                  {!hayCuenta && !f?.otroMetodoPago && (
                     <p className="error">Esta persona aún no tiene datos de pago registrados.</p>
                   )}
                 </>
@@ -369,7 +364,7 @@ export default function Pagos() {
               {abierto.pago?.factura && <div className="ayuda">Actual: {abierto.pago.factura.nombre}. Si subes otra, la reemplaza.</div>}
             </div>
             <div className="campo">
-              <label htmlFor="retencion">Comprobante de retención (PDF o imagen)</label>
+              <label htmlFor="retencion">Comprobante de retención (opcional; PDF o imagen)</label>
               <input id="retencion" type="file" accept={TIPOS_DOCUMENTO_PAGO} onChange={(e) => setRetencion(e.target.files?.[0] ?? null)} />
               {abierto.pago?.retencion && <div className="ayuda">Actual: {abierto.pago.retencion.nombre}. Si subes otro, lo reemplaza.</div>}
             </div>

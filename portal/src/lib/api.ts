@@ -31,7 +31,8 @@ export interface Api {
   cancelarVacaciones(id: string): Promise<void>
   miEquipo(): Promise<MiembroEquipo[]>
   vacacionesDelEquipo(): Promise<SolicitudVacaciones[]>
-  resolverVacaciones(id: string, aprobar: boolean, motivo: string): Promise<void>
+  resolverVacaciones(id: string, aprobar: boolean, motivo: string, contraoferta?: { inicio: string; fin: string; dias: number }): Promise<void>
+  responderContraofertaVacaciones(id: string, aceptar: boolean): Promise<void>
 
   // Reclutamiento: parte pública (sin iniciar sesión)
   formularioPublico(slug: string): Promise<FormularioReclutamiento | null>
@@ -46,7 +47,7 @@ export interface Api {
   cambiarEstadoFormulario(id: string, estado: EstadoFormulario): Promise<void>
   listarPostulaciones(formularioId: string): Promise<Postulacion[]>
   actualizarPostulacion(id: string, estado: EstadoPostulacion, notas: string): Promise<void>
-  // Envía al candidato el enlace de agenda del formulario (Calendly) para que elija día y hora.
+  // Envía al candidato el enlace de Google Calendar del formulario para que elija día y hora.
   invitarEntrevista(postulacionId: string): Promise<void>
 
   // Pagos: cada persona ve los suyos (solo los ya pagados)

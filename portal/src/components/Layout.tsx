@@ -26,7 +26,7 @@ export default function Layout() {
       const lista = supervisa ? await api.vacacionesDelEquipo() : []
       if (!vigente) return
       setVeEquipo(supervisa)
-      setVacacionesPendientes(lista.filter((s) => s.estado === 'pendiente' && s.empleadoId !== usuarioId).length)
+      setVacacionesPendientes(lista.filter((s) => (s.estado === 'pendiente' || s.estado === 'contraoferta_pendiente') && s.empleadoId !== usuarioId).length)
     })().catch(() => { if (vigente) { setVeEquipo(false); setVacacionesPendientes(0) } })
     return () => { vigente = false }
   }, [api, esAdmin, usuarioId, pathname])

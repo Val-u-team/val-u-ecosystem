@@ -221,6 +221,10 @@ export function crearSupabaseApi(): Api {
     async miFicha() { return fichaDe(await miId()) },
 
     async completarPrimerIngreso(d: DatosPrimerIngreso) {
+      const numeroCuenta = d.financieros.cuentaNumero.replace(/\D/g, '')
+      if (!d.financieros.cuentaBanco.trim() || numeroCuenta.length < 20) {
+        throw new Error('Indica el banco y un número de cuenta de al menos 20 dígitos.')
+      }
       const id = await miId()
       const perfil = await sb.rpc('completar_perfil', {
         p_ci: d.ci, p_rif: d.rif, p_fecha_nacimiento: d.fechaNacimiento, p_correo_personal: d.correoPersonal,
@@ -307,8 +311,16 @@ export function crearSupabaseApi(): Api {
       return ((data ?? []) as Fila[]).map((f) => camel<SolicitudVacaciones>(f))
     },
 
-    async resolverVacaciones(id, aprobar, motivo) {
-      const { error } = await sb.rpc('resolver_vacaciones', { p_id: id, p_aprobar: aprobar, p_motivo: motivo })
+    async resolverVacaciones(id, aprobar, motivo, contraoferta) {
+      const { error } = await sb.rpc('resolver_vacaciones', {
+        p_id: id, p_aprobar: aprobar, p_motivo: motivo,
+        p_contra_inicio: contraoferta?.inicio ?? null, p_contra_fin: contraoferta?.fin ?? null, p_contra_dias: contraoferta?.dias ?? null,
+      })
+      fallo(error)
+    },
+
+    async responderContraofertaVacaciones(id, aceptar) {
+      const { error } = await sb.rpc('responder_contraoferta_vacaciones', { p_id: id, p_aceptar: aceptar })
       fallo(error)
     },
 

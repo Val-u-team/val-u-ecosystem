@@ -21,7 +21,7 @@ export interface Empleado {
   supervisorId: string
 }
 
-export type EstadoVacaciones = 'pendiente' | 'aprobada' | 'rechazada' | 'cancelada'
+export type EstadoVacaciones = 'pendiente' | 'contraoferta_pendiente' | 'aprobada' | 'rechazada' | 'cancelada'
 
 export interface SolicitudVacaciones {
   id: string
@@ -34,6 +34,9 @@ export interface SolicitudVacaciones {
   nota: string
   estado: EstadoVacaciones
   motivoRechazo: string
+  contraFechaInicio: string
+  contraFechaFin: string
+  contraDias: number | null
   creadaEn: string
 }
 

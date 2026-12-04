@@ -17,6 +17,7 @@ export default function Vacaciones() {
   const [error, setError] = useState('')
   const [aviso, setAviso] = useState('')
   const [enviando, setEnviando] = useState(false)
+  const [respondiendo, setRespondiendo] = useState<string | null>(null)
 
   const hoy = hoyISO()
   const ingreso = usuario?.fechaIngreso ?? ''
@@ -65,6 +66,16 @@ export default function Vacaciones() {
     setError(''); setAviso('')
     try { await api.cancelarVacaciones(id); await cargar() }
     catch (err) { setError(err instanceof Error ? err.message : 'No se pudo cancelar') }
+  }
+
+  const responderContraoferta = async (id: string, aceptar: boolean) => {
+    setError(''); setAviso(''); setRespondiendo(id)
+    try {
+      await api.responderContraofertaVacaciones(id, aceptar)
+      setAviso(aceptar ? 'Aceptaste la contraoferta y tus vacaciones quedaron aprobadas.' : 'Rechazaste la contraoferta.')
+      await cargar()
+    } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo responder') }
+    finally { setRespondiendo(null) }
   }
 
   return (
@@ -139,10 +150,20 @@ export default function Vacaciones() {
               <tbody>
                 {lista.map((s) => (
                   <tr key={s.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{formatoFecha(s.fechaInicio)} al {formatoFecha(s.fechaFin)}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatoFecha(s.fechaInicio)} al {formatoFecha(s.fechaFin)}
+                      {s.estado === 'contraoferta_pendiente' && s.contraFechaInicio && s.contraFechaFin && (
+                        <div className="nota-amarilla" style={{ marginTop: 8, whiteSpace: 'normal' }}>
+                          Contraoferta: {formatoFecha(s.contraFechaInicio)} al {formatoFecha(s.contraFechaFin)} ({s.contraDias} días hábiles).
+                          <div className="acciones"><button type="button" disabled={respondiendo === s.id} onClick={() => void responderContraoferta(s.id, true)}>Aceptar</button>
+                            <button type="button" className="secundario" disabled={respondiendo === s.id} onClick={() => void responderContraoferta(s.id, false)}>Rechazar</button></div>
+                        </div>
+                      )}
+                    </td>
                     <td>{s.dias}</td>
                     <td>
-                      <span className={`estado ${s.estado}`}>{s.estado}</span>
+                      <span className={`estado ${s.estado === 'contraoferta_pendiente' ? 'pendiente' : s.estado}`}>
+                        {s.estado === 'contraoferta_pendiente' ? 'Contraoferta pendiente' : s.estado === 'pendiente' ? 'Pendiente' : s.estado === 'aprobada' ? 'Aprobada' : s.estado === 'rechazada' ? 'Rechazada' : 'Cancelada'}
+                      </span>
                       {s.pocaAnticipacion && <div className="ayuda">Poca anticipación</div>}
                       {s.motivoRechazo && <div className="ayuda">Motivo: {s.motivoRechazo}</div>}
                     </td>

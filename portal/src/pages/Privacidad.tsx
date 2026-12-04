@@ -29,7 +29,7 @@ export default function Privacidad() {
             <li>Identificación: nombres, apellidos, CI, RIF, fecha de nacimiento y fotografías (de tu cédula, de tu RIF y de perfil).</li>
             <li>Contacto: correo personal y corporativo, teléfono, país y ciudad.</li>
             <li>Laborales: cargo, fecha de ingreso, supervisor y solicitudes de vacaciones.</li>
-            <li>Pago: datos de pago móvil, cuenta bancaria u otro método de pago.</li>
+            <li>Pago: datos de la cuenta bancaria principal y, si se proporciona, otro método de pago.</li>
             <li>Compensación: salario y otros conceptos, que solo ve la administración.</li>
             <li>Un cuestionario de preferencias laborales y personales para conocernos mejor como equipo.</li>
           </ul>
@@ -56,7 +56,7 @@ export default function Privacidad() {
             <li>Supabase: base de datos, inicio de sesión y almacenamiento de archivos.</li>
             <li>Cloudflare: alojamiento y protección del sitio.</li>
             <li>[Servicio de correo por definir]: envío de avisos e invitaciones.</li>
-            <li>Calendly: solo cuando te invitamos a agendar una entrevista, para que elijas día y hora.</li>
+            <li>Google Calendar: solo cuando te invitamos a agendar una entrevista, para que elijas día y hora.</li>
           </ul>
           <p>[Indicar los países donde se almacenan los datos y las garantías aplicables, si corresponde.]</p>
 

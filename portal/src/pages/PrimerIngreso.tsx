@@ -24,7 +24,8 @@ export default function PrimerIngreso() {
   const [enviando, setEnviando] = useState(false)
 
   const personalOk = Object.values(personal).every((v) => v.trim() !== '')
-  const pagoOk = (fin.pmBanco && fin.pmTelefono && fin.pmCi) || fin.cuentaNumero || fin.otroMetodoPago
+  const digitosCuenta = fin.cuentaNumero.replace(/\D/g, '')
+  const pagoOk = Boolean(fin.cuentaBanco.trim()) && digitosCuenta.length >= 20
   const cedulaOk = cedula !== null && fotoRif !== null
   const prefsOk = preferenciasCompletas(prefs)
   const puedeAvanzar = [personalOk, Boolean(pagoOk), cedulaOk, prefsOk][paso]
@@ -110,28 +111,19 @@ export default function PrimerIngreso() {
 
         {paso === 1 && (
           <>
-            <h3>Pago móvil</h3>
-            <div className="rejilla-2">
-              <div className="campo"><label htmlFor="pmb">Banco</label>
-                <input id="pmb" value={fin.pmBanco} onChange={(e) => ponerFin('pmBanco', e.target.value)} /></div>
-              <div className="campo"><label htmlFor="pmt">Teléfono</label>
-                <input id="pmt" value={fin.pmTelefono} onChange={(e) => ponerFin('pmTelefono', e.target.value)} /></div>
-              <div className="campo"><label htmlFor="pmc">CI del titular</label>
-                <input id="pmc" value={fin.pmCi} onChange={(e) => ponerFin('pmCi', e.target.value)} /></div>
-            </div>
-            <h3>Cuenta bancaria</h3>
+            <h3>Cuenta bancaria principal</h3>
             <div className="rejilla-2">
               <div className="campo"><label htmlFor="cb">Banco</label>
                 <input id="cb" value={fin.cuentaBanco} onChange={(e) => ponerFin('cuentaBanco', e.target.value)} /></div>
-              <div className="campo"><label htmlFor="cn">Número de cuenta</label>
-                <input id="cn" value={fin.cuentaNumero} onChange={(e) => ponerFin('cuentaNumero', e.target.value)} /></div>
+              <div className="campo"><label htmlFor="cn">Número de cuenta (mínimo 20 dígitos)</label>
+                <input id="cn" inputMode="numeric" minLength={20} value={fin.cuentaNumero} onChange={(e) => ponerFin('cuentaNumero', e.target.value.replace(/\D/g, ''))} /></div>
               <div className="campo"><label htmlFor="ct">Tipo de cuenta</label>
                 <input id="ct" value={fin.cuentaTipo} placeholder="Corriente, ahorro…" onChange={(e) => ponerFin('cuentaTipo', e.target.value)} /></div>
             </div>
             <div className="campo">
               <label htmlFor="otro">Otro método de pago (si estás fuera del país)</label>
               <input id="otro" value={fin.otroMetodoPago} placeholder="Ej.: Zelle, PayPal, transferencia internacional" onChange={(e) => ponerFin('otroMetodoPago', e.target.value)} />
-              <div className="ayuda">Completa el pago móvil, la cuenta bancaria o el otro método.</div>
+              <div className="ayuda">Indica el banco y una cuenta con al menos 20 números. Puedes agregar otro método como dato adicional.</div>
             </div>
           </>
         )}

@@ -76,6 +76,11 @@ export default function MiPerfil() {
   const enviar = async (ev: FormEvent) => {
     ev.preventDefault()
     if (cambios.length === 0) return
+    if (seccion === 'financiero' && cambios.some((c) => c.clave === 'cuentaBanco' || c.clave === 'cuentaNumero') &&
+        (!borrador.cuentaBanco?.trim() || (borrador.cuentaNumero ?? '').replace(/\D/g, '').length < 20)) {
+      setError('La cuenta bancaria principal requiere un banco y al menos 20 dígitos.')
+      return
+    }
     setEnviando(true); setError('')
     try {
       for (const c of cambios) await api.crearSolicitud(c.clave, borrador[c.clave].trim())
@@ -208,7 +213,8 @@ export default function MiPerfil() {
                 <input id={`c-${c.clave}`} disabled={pendiente(c.clave)}
                   type={c.clave === 'fechaNacimiento' ? 'date' : 'text'}
                   value={borrador[c.clave] ?? ''}
-                  onChange={(ev) => setBorrador({ ...borrador, [c.clave]: ev.target.value })} />
+                  inputMode={c.clave === 'cuentaNumero' ? 'numeric' : undefined}
+                  onChange={(ev) => setBorrador({ ...borrador, [c.clave]: c.clave === 'cuentaNumero' ? ev.target.value.replace(/\D/g, '') : ev.target.value })} />
                 {pendiente(c.clave) && <div className="ayuda">Ya tienes un cambio pendiente para este dato.</div>}
               </div>
             ))}

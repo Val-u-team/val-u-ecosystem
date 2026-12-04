@@ -138,7 +138,7 @@ function vacacionDemo(
   return {
     id, empleadoId: empleado.id, empleadoNombre: `${empleado.nombres} ${empleado.apellidos}`,
     fechaInicio: inicio, fechaFin: fin, dias: contarHabiles(inicio, fin), pocaAnticipacion: false,
-    nota, estado, motivoRechazo: '', creadaEn: new Date().toISOString(),
+    nota, estado, motivoRechazo: '', contraFechaInicio: '', contraFechaFin: '', contraDias: null, creadaEn: new Date().toISOString(),
   }
 }
 
@@ -188,7 +188,7 @@ function sembrar(): Estado {
       ? {
         ...FINANCIEROS_VACIOS, pmBanco: 'Banco Demo', pmTelefono: e.telefono, pmCi: e.ci,
         // Números de cuenta ficticios, solo para ver la pantalla de pagos con datos.
-        ...(i % 2 === 0 ? {} : { cuentaBanco: 'Banco Ejemplo', cuentaNumero: `0000-0000-0${i}-0000000000`, cuentaTipo: 'Corriente' }),
+        ...(i % 2 === 0 ? {} : { cuentaBanco: 'Banco Ejemplo', cuentaNumero: `00000000000000000000${i}`, cuentaTipo: 'Corriente' }),
       }
       : { ...FINANCIEROS_VACIOS },
     preferencias: e.perfilCompleto ? preferenciasDemo(i + 1) : { ...PREFERENCIAS_VACIAS },
@@ -303,6 +303,9 @@ export function crearDemoApi(): Api {
       const e = leer()
       const r = buscar(e, usuarioId())
       if (r.empleado.perfilCompleto) throw new Error('El perfil ya fue completado')
+      if (!d.financieros.cuentaBanco.trim() || d.financieros.cuentaNumero.replace(/\D/g, '').length < 20) {
+        throw new Error('Indica el banco y un número de cuenta de al menos 20 dígitos.')
+      }
       Object.assign(r.empleado, {
         ci: d.ci, rif: d.rif, fechaNacimiento: d.fechaNacimiento, correoPersonal: d.correoPersonal,
         telefono: d.telefono, pais: d.pais, ciudad: d.ciudad, perfilCompleto: true,
@@ -366,7 +369,7 @@ export function crearDemoApi(): Api {
         id: crypto.randomUUID(), empleadoId: r.empleado.id,
         empleadoNombre: `${r.empleado.nombres} ${r.empleado.apellidos}`,
         fechaInicio: inicio, fechaFin: fin, dias: v.dias, pocaAnticipacion: v.pocaAnticipacion,
-        nota: nota.trim(), estado: 'pendiente', motivoRechazo: '', creadaEn: new Date().toISOString(),
+        nota: nota.trim(), estado: 'pendiente', motivoRechazo: '', contraFechaInicio: '', contraFechaFin: '', contraDias: null, creadaEn: new Date().toISOString(),
       })
       guardar(e)
     },
@@ -399,7 +402,7 @@ export function crearDemoApi(): Api {
       return visibles.sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio))
     },
 
-    async resolverVacaciones(id, aprobar, motivo) {
+    async resolverVacaciones(id, aprobar, motivo, contraoferta) {
       const e = leer()
       const yo = buscar(e, usuarioId()).empleado
       const v = e.vacaciones.find((x) => x.id === id)
@@ -407,8 +410,31 @@ export function crearDemoApi(): Api {
       if (v.empleadoId === yo.id) throw new Error('No puedes resolver tu propia solicitud')
       const puede = yo.rol === 'admin' || buscar(e, v.empleadoId).empleado.supervisorId === yo.id
       if (!puede) throw new Error('No eres supervisor de esta persona')
-      v.estado = aprobar ? 'aprobada' : 'rechazada'
-      v.motivoRechazo = aprobar ? '' : motivo
+      if (contraoferta) {
+        if (!contraoferta.inicio || !contraoferta.fin || contraoferta.inicio <= hoyISO() || contraoferta.fin < contraoferta.inicio ||
+            contraoferta.dias !== contarHabiles(contraoferta.inicio, contraoferta.fin) || contraoferta.dias < 1 || contraoferta.dias > 20) {
+          throw new Error('Revisa las fechas y los días de la contraoferta')
+        }
+        if (e.vacaciones.some((x) => x.id !== id && x.empleadoId === v.empleadoId &&
+            ['pendiente', 'contraoferta_pendiente', 'aprobada'].includes(x.estado) && x.fechaInicio <= contraoferta.fin && x.fechaFin >= contraoferta.inicio)) {
+          throw new Error('La contraoferta se cruza con otra solicitud vigente')
+        }
+        v.estado = 'contraoferta_pendiente'; v.contraFechaInicio = contraoferta.inicio
+        v.contraFechaFin = contraoferta.fin; v.contraDias = contraoferta.dias
+      } else {
+        v.estado = aprobar ? 'aprobada' : 'rechazada'
+        v.motivoRechazo = aprobar ? '' : motivo
+      }
+      guardar(e)
+    },
+
+    async responderContraofertaVacaciones(id, aceptar) {
+      const e = leer(); const yo = usuarioId()
+      const v = e.vacaciones.find((x) => x.id === id && x.empleadoId === yo)
+      if (!v || v.estado !== 'contraoferta_pendiente' || !v.contraFechaInicio || !v.contraFechaFin || !v.contraDias) throw new Error('Contraoferta no disponible')
+      if (aceptar && v.contraFechaInicio <= hoyISO()) throw new Error('Las fechas de la contraoferta ya pasaron')
+      if (aceptar) { v.fechaInicio = v.contraFechaInicio; v.fechaFin = v.contraFechaFin; v.dias = v.contraDias; v.estado = 'aprobada' }
+      else { v.estado = 'rechazada'; v.motivoRechazo = 'Contraoferta rechazada por el empleado' }
       guardar(e)
     },
 

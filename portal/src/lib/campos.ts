@@ -19,12 +19,9 @@ export const CAMPOS_SOLICITABLES: CampoSolicitable[] = [
   { clave: 'telefono', etiqueta: 'Teléfono', grupo: 'empleado' },
   { clave: 'pais', etiqueta: 'País', grupo: 'empleado' },
   { clave: 'ciudad', etiqueta: 'Ciudad', grupo: 'empleado' },
-  { clave: 'pmBanco', etiqueta: 'Pago móvil: banco', grupo: 'financiero' },
-  { clave: 'pmTelefono', etiqueta: 'Pago móvil: teléfono', grupo: 'financiero' },
-  { clave: 'pmCi', etiqueta: 'Pago móvil: CI', grupo: 'financiero' },
-  { clave: 'cuentaBanco', etiqueta: 'Cuenta: banco', grupo: 'financiero' },
-  { clave: 'cuentaNumero', etiqueta: 'Cuenta: número', grupo: 'financiero' },
-  { clave: 'cuentaTipo', etiqueta: 'Cuenta: tipo', grupo: 'financiero' },
+  { clave: 'cuentaBanco', etiqueta: 'Cuenta bancaria principal: banco', grupo: 'financiero' },
+  { clave: 'cuentaNumero', etiqueta: 'Cuenta bancaria principal: número', grupo: 'financiero' },
+  { clave: 'cuentaTipo', etiqueta: 'Cuenta bancaria principal: tipo', grupo: 'financiero' },
   { clave: 'otroMetodoPago', etiqueta: 'Otro método de pago', grupo: 'financiero' },
 ]
 
