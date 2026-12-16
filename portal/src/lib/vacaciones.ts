@@ -176,7 +176,11 @@ export function validarSolicitud(
   }
 
   const choca = existentes.some((s) =>
-    (s.estado === 'pendiente' || s.estado === 'contraoferta_pendiente' || s.estado === 'aprobada') && s.fechaInicio <= fin && s.fechaFin >= inicio)
+    (s.estado === 'pendiente' || s.estado === 'contraoferta_pendiente' || s.estado === 'aprobada') && (
+      (s.fechaInicio <= fin && s.fechaFin >= inicio) ||
+      (s.estado === 'contraoferta_pendiente' && Boolean(s.contraFechaInicio && s.contraFechaFin) &&
+        s.contraFechaInicio <= fin && s.contraFechaFin >= inicio)
+    ))
   if (choca) v.errores.push('Ya tienes una solicitud pendiente o aprobada que se cruza con estas fechas.')
 
   const anticipacion = contarHabiles(sumarDias(hoy, 1), sumarDias(inicio, -1))

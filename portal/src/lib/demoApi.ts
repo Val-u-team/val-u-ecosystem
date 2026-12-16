@@ -303,14 +303,15 @@ export function crearDemoApi(): Api {
       const e = leer()
       const r = buscar(e, usuarioId())
       if (r.empleado.perfilCompleto) throw new Error('El perfil ya fue completado')
-      if (!d.financieros.cuentaBanco.trim() || d.financieros.cuentaNumero.replace(/\D/g, '').length < 20) {
+      const numeroCuenta = d.financieros.cuentaNumero.replace(/\D/g, '')
+      if (!d.financieros.cuentaBanco.trim() || numeroCuenta.length < 20) {
         throw new Error('Indica el banco y un número de cuenta de al menos 20 dígitos.')
       }
       Object.assign(r.empleado, {
         ci: d.ci, rif: d.rif, fechaNacimiento: d.fechaNacimiento, correoPersonal: d.correoPersonal,
         telefono: d.telefono, pais: d.pais, ciudad: d.ciudad, perfilCompleto: true,
       })
-      r.financieros = d.financieros
+      r.financieros = { ...d.financieros, cuentaNumero: numeroCuenta }
       if (d.cedula) await guardarArchivo(r.empleado.id, 'cedula', d.cedula)
       if (d.fotoRif) await guardarArchivo(r.empleado.id, 'rif', d.fotoRif)
       if (d.fotoPerfil) await guardarArchivo(r.empleado.id, 'foto', d.fotoPerfil)
@@ -416,7 +417,11 @@ export function crearDemoApi(): Api {
           throw new Error('Revisa las fechas y los días de la contraoferta')
         }
         if (e.vacaciones.some((x) => x.id !== id && x.empleadoId === v.empleadoId &&
-            ['pendiente', 'contraoferta_pendiente', 'aprobada'].includes(x.estado) && x.fechaInicio <= contraoferta.fin && x.fechaFin >= contraoferta.inicio)) {
+            ['pendiente', 'contraoferta_pendiente', 'aprobada'].includes(x.estado) && (
+              (x.fechaInicio <= contraoferta.fin && x.fechaFin >= contraoferta.inicio) ||
+              (x.estado === 'contraoferta_pendiente' && Boolean(x.contraFechaInicio && x.contraFechaFin) &&
+                x.contraFechaInicio <= contraoferta.fin && x.contraFechaFin >= contraoferta.inicio)
+            ))) {
           throw new Error('La contraoferta se cruza con otra solicitud vigente')
         }
         v.estado = 'contraoferta_pendiente'; v.contraFechaInicio = contraoferta.inicio
@@ -429,10 +434,19 @@ export function crearDemoApi(): Api {
     },
 
     async responderContraofertaVacaciones(id, aceptar) {
-      const e = leer(); const yo = usuarioId()
-      const v = e.vacaciones.find((x) => x.id === id && x.empleadoId === yo)
+      const e = leer(); const yo = buscar(e, usuarioId()).empleado
+      if (!yo.activo) throw new Error('Tu acceso está desactivado')
+      const v = e.vacaciones.find((x) => x.id === id && x.empleadoId === yo.id)
       if (!v || v.estado !== 'contraoferta_pendiente' || !v.contraFechaInicio || !v.contraFechaFin || !v.contraDias) throw new Error('Contraoferta no disponible')
       if (aceptar && v.contraFechaInicio <= hoyISO()) throw new Error('Las fechas de la contraoferta ya pasaron')
+      if (aceptar && e.vacaciones.some((x) => x.id !== id && x.empleadoId === yo.id &&
+          ['pendiente', 'contraoferta_pendiente', 'aprobada'].includes(x.estado) && (
+            (x.fechaInicio <= v.contraFechaFin && x.fechaFin >= v.contraFechaInicio) ||
+            (x.estado === 'contraoferta_pendiente' && Boolean(x.contraFechaInicio && x.contraFechaFin) &&
+              x.contraFechaInicio <= v.contraFechaFin && x.contraFechaFin >= v.contraFechaInicio)
+          ))) {
+        throw new Error('Las fechas de la contraoferta se cruzan con otra solicitud vigente')
+      }
       if (aceptar) { v.fechaInicio = v.contraFechaInicio; v.fechaFin = v.contraFechaFin; v.dias = v.contraDias; v.estado = 'aprobada' }
       else { v.estado = 'rechazada'; v.motivoRechazo = 'Contraoferta rechazada por el empleado' }
       guardar(e)

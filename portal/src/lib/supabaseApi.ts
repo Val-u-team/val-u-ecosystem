@@ -231,7 +231,9 @@ export function crearSupabaseApi(): Api {
         p_telefono: d.telefono, p_pais: d.pais, p_ciudad: d.ciudad,
       })
       fallo(perfil.error)
-      const fin = await sb.from('datos_financieros').insert({ empleado_id: id, ...snake(d.financieros) })
+      const fin = await sb.from('datos_financieros').insert({
+        empleado_id: id, ...snake({ ...d.financieros, cuentaNumero: numeroCuenta }),
+      })
       fallo(fin.error)
       if (d.cedula) await subirDocumento(id, 'cedula', d.cedula)
       if (d.fotoRif) await subirDocumento(id, 'rif', d.fotoRif)

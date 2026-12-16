@@ -45,13 +45,19 @@ begin
   select nombres || ' ' || apellidos into new.empleado_nombre from empleados where id = new.empleado_id;
   new.estado := 'pendiente';
   new.motivo_rechazo := null;
+  new.contra_fecha_inicio := null;
+  new.contra_fecha_fin := null;
+  new.contra_dias := null;
   new.resuelta_por := null;
   new.resuelta_en := null;
   if new.fecha_inicio <= current_date then raise exception 'La fecha de inicio debe ser posterior a hoy'; end if;
   if exists (
     select 1 from vacaciones_solicitudes v
      where v.empleado_id = new.empleado_id and v.estado in ('pendiente', 'contraoferta_pendiente', 'aprobada')
-       and v.fecha_inicio <= new.fecha_fin and v.fecha_fin >= new.fecha_inicio
+       and (
+         (v.fecha_inicio <= new.fecha_fin and v.fecha_fin >= new.fecha_inicio)
+         or (v.estado = 'contraoferta_pendiente' and v.contra_fecha_inicio <= new.fecha_fin and v.contra_fecha_fin >= new.fecha_inicio)
+       )
   ) then raise exception 'Ya tienes una solicitud que se cruza con estas fechas'; end if;
   insert into avisos_pendientes (tipo, empleado_id, referencia_id)
   values ('vacaciones_solicitada', new.empleado_id, new.id);
@@ -79,7 +85,10 @@ begin
     if exists (
       select 1 from vacaciones_solicitudes x where x.empleado_id = v.empleado_id and x.id <> p_id
         and x.estado in ('pendiente', 'contraoferta_pendiente', 'aprobada')
-        and x.fecha_inicio <= p_contra_fin and x.fecha_fin >= p_contra_inicio
+        and (
+          (x.fecha_inicio <= p_contra_fin and x.fecha_fin >= p_contra_inicio)
+          or (x.estado = 'contraoferta_pendiente' and x.contra_fecha_inicio <= p_contra_fin and x.contra_fecha_fin >= p_contra_inicio)
+        )
     ) then raise exception 'La contraoferta se cruza con otra solicitud vigente'; end if;
     update vacaciones_solicitudes
        set estado = 'contraoferta_pendiente', contra_fecha_inicio = p_contra_inicio,
@@ -108,10 +117,22 @@ create or replace function responder_contraoferta_vacaciones(p_id uuid, p_acepta
 language plpgsql security definer set search_path = public as $$
 declare v vacaciones_solicitudes;
 begin
+  if not exists (select 1 from empleados where id = auth.uid() and activo) then
+    raise exception 'Tu acceso está desactivado';
+  end if;
   select * into v from vacaciones_solicitudes
    where id = p_id and empleado_id = auth.uid() and estado = 'contraoferta_pendiente' for update;
   if not found then raise exception 'Contraoferta no disponible'; end if;
   if p_aceptar and v.contra_fecha_inicio <= current_date then raise exception 'Las fechas de la contraoferta ya pasaron'; end if;
+  if p_aceptar and exists (
+    select 1 from vacaciones_solicitudes x
+     where x.empleado_id = v.empleado_id and x.id <> p_id
+       and x.estado in ('pendiente', 'contraoferta_pendiente', 'aprobada')
+       and (
+         (x.fecha_inicio <= v.contra_fecha_fin and x.fecha_fin >= v.contra_fecha_inicio)
+         or (x.estado = 'contraoferta_pendiente' and x.contra_fecha_inicio <= v.contra_fecha_fin and x.contra_fecha_fin >= v.contra_fecha_inicio)
+       )
+  ) then raise exception 'Las fechas de la contraoferta se cruzan con otra solicitud vigente'; end if;
   update vacaciones_solicitudes
      set estado = case when p_aceptar then 'aprobada' else 'rechazada' end,
          fecha_inicio = case when p_aceptar then v.contra_fecha_inicio else fecha_inicio end,
