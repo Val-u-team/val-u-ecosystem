@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import CampoClave from '../components/CampoClave'
 
 // Destino del enlace de invitación y de recuperación de contraseña.
 export default function NuevaClave() {
@@ -45,14 +46,12 @@ export default function NuevaClave() {
           )}
           <div className="campo">
             <label htmlFor="nueva">Nueva contraseña</label>
-            <input id="nueva" type="password" autoComplete="new-password" required value={clave}
-              onChange={(e) => setClave(e.target.value)} />
+            <CampoClave id="nueva" autoComplete="new-password" required value={clave} onChange={setClave} />
             <div className="ayuda">Mínimo 10 caracteres.</div>
           </div>
           <div className="campo">
             <label htmlFor="repetir">Repite la contraseña</label>
-            <input id="repetir" type="password" autoComplete="new-password" required value={repetida}
-              onChange={(e) => setRepetida(e.target.value)} />
+            <CampoClave id="repetir" autoComplete="new-password" required value={repetida} onChange={setRepetida} />
           </div>
           {error && <p className="error" role="alert">{error}</p>}
           <button type="submit" disabled={enviando}>Guardar contraseña</button>

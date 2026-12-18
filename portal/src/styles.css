@@ -183,6 +183,15 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 textarea { min-height: 80px; resize: vertical; }
 .campo { margin-bottom: 14px; }
 .ayuda { font-size: 0.8rem; color: var(--texto-suave); margin-top: 3px; }
+.entrada-clave { position: relative; display: flex; align-items: center; }
+.entrada-clave input { padding-right: 46px; }
+button.boton-ojito {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 36px; padding: 0; border-radius: 50%;
+  background: transparent; color: var(--texto-suave);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+button.boton-ojito:hover:not(:disabled) { background: #e8f1fa; color: var(--azul); }
 
 button, .boton {
   font: inherit;

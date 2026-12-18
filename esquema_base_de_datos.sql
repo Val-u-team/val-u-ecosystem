@@ -940,9 +940,45 @@ create policy pagos_propios on pagos for select
 create policy pagos_admin   on pagos for all
   using (es_admin()) with check (es_admin());
 
--- Auditoría y avisos: solo lectura para admin (se escriben desde funciones).
-create policy aud_ver  on auditoria         for select to authenticated using (es_admin());
-create policy avi_ver  on avisos_pendientes for select to authenticated using (es_admin());
+-- Auditoría y avisos: lectura para admin; inserción directa de auditoría permitida solo a admin.
+create policy aud_ver       on auditoria         for select to authenticated using (es_admin());
+create policy aud_admin_ins on auditoria         for insert to authenticated with check (es_admin());
+create policy avi_ver       on avisos_pendientes for select to authenticated using (es_admin());
+
+-- Permisos de tablas para la API de datos de Supabase (mínimo privilegio; siempre filtrados por RLS).
+revoke truncate on all tables in schema public from anon, authenticated;
+
+grant usage on schema public to anon, authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
+grant select on formularios_reclutamiento to anon;
+grant insert on postulaciones to anon;
+
+grant select, insert, update, delete on
+  empleados,
+  datos_financieros,
+  compensacion,
+  documentos,
+  formularios_reclutamiento,
+  formularios_reclutamiento_config,
+  postulaciones,
+  pagos
+to authenticated;
+
+grant select, insert, update on
+  preferencias,
+  solicitudes_cambio
+to authenticated;
+
+grant select, insert on
+  vacaciones_solicitudes,
+  auditoria
+to authenticated;
+
+grant select on
+  postulacion_evaluaciones,
+  avisos_pendientes
+to authenticated;
 
 -- Endurecimiento de privilegios: el rol anónimo (anon) nunca debe poder invocar funciones RPC
 -- internas; solo necesita formulario_publicado() para la política de envío de postulaciones.

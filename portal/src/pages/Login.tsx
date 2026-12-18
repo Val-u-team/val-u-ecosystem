@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useAuth } from '../auth'
+import CampoClave from '../components/CampoClave'
 
 // Accesos rápidos del modo demostración (cuentas ficticias de demoApi.ts).
 const ACCESOS_DEMO = [
@@ -64,8 +65,7 @@ export default function Login() {
           {modo === 'entrar' && (
             <div className="campo">
               <label htmlFor="clave">Contraseña</label>
-              <input id="clave" type="password" required autoComplete="current-password" value={clave}
-                onChange={(e) => setClave(e.target.value)} />
+              <CampoClave id="clave" required autoComplete="current-password" value={clave} onChange={setClave} />
             </div>
           )}
           {error && <p className="error" role="alert">{error}</p>}
