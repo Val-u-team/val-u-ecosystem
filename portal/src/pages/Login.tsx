@@ -51,8 +51,8 @@ export default function Login() {
     <div className="acceso">
       <section className="acceso-marca">
         <img src="/logo-blanco.webp" alt="Val-u" />
-        <h1>Directorio de empleados</h1>
-        <p>Un solo lugar para conocernos mejor.</p>
+        <h1>Ecosystem Val-u</h1>
+        <p>La evolución de nuestro ambiente de trabajo.</p>
       </section>
       <section className="acceso-formulario">
         <form className="tarjeta" onSubmit={enviar}>

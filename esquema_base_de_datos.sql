@@ -1,5 +1,5 @@
--- Directorio de Empleados de Val-u: esquema propuesto (PostgreSQL / Supabase)
--- BORRADOR para aprobación. Aún no se ha aplicado en ningún servidor.
+-- Ecosystem Val-u: esquema de base de datos de producción (PostgreSQL / Supabase)
+-- Incluye tablas, índices, triggers, funciones RPC, RLS, privilegios mínimos y Storage.
 
 create type rol_usuario as enum ('empleado', 'admin');
 create type estado_solicitud as enum ('pendiente', 'aprobada', 'rechazada');
@@ -25,10 +25,11 @@ create table empleados (
   ciudad             text,
   cargo              text not null,
   departamento       text,
-  perfil_completo      boolean not null default false,
-  debe_cambiar_clave   boolean not null default false,
-  bienvenida_enviada_en timestamptz,
-  supervisor_id        uuid references empleados(id),        -- quien aprueba sus vacaciones
+  perfil_completo                boolean not null default false,
+  debe_cambiar_clave             boolean not null default false,
+  bienvenida_enviada_en          timestamptz,
+  datos_bancarios_confirmados_en timestamptz,
+  supervisor_id                  uuid references empleados(id),        -- quien aprueba sus vacaciones
   creado_en          timestamptz not null default now()
 );
 
@@ -100,7 +101,11 @@ create table documentos (
   id           uuid primary key default gen_random_uuid(),
   empleado_id  uuid not null references empleados on delete restrict,
   tipo         text not null check (tipo in ('cedula', 'rif', 'foto_perfil')),
-  ruta         text not null,               -- {empleado_id}/cedula-1730000000000.jpg
+  ruta         text not null
+                 check (
+                   ruta ~ '^[0-9a-f-]{36}/(cedula|rif|foto_perfil)-[0-9]+\.(jpe?g|png|webp)$'
+                   and starts_with(ruta, empleado_id::text || '/' || tipo || '-')
+                 ), -- {empleado_id}/cedula-1730000000000.jpg
   subido_en    timestamptz not null default now()
 );
 
@@ -140,8 +145,7 @@ create table avisos_pendientes (
 );
 
 -- 9. Vacaciones. La política (12 días desde los 6 meses, +2 por año hasta 20, feriados,
--- aviso de 10 a 15 días hábiles) se calcula en la app; aquí se guardan las solicitudes
--- y se aplican los límites básicos. PENDIENTE: replicar el cálculo de saldo en el servidor.
+-- aviso de 10 a 15 días hábiles y control de saldo anual) se valida tanto en la app como en el servidor.
 create table vacaciones_solicitudes (
   id                 uuid primary key default gen_random_uuid(),
   empleado_id        uuid not null references empleados on delete restrict,
@@ -207,7 +211,12 @@ create table postulaciones (
   id                       uuid primary key,                       -- lo genera la página pública para nombrar los archivos
   formulario_id            uuid not null references formularios_reclutamiento on delete restrict,
   nombre                   text not null default '' check (length(nombre) <= 200),
-  correo                   text not null default '' check (length(correo) <= 200),
+  correo                   text not null default ''
+                             check (
+                               length(correo) <= 200
+                               and correo ~ '^[^\s,;<>()"''@]+@[^\s,;<>()"''@]+\.[^\s,;<>()"''@]{2,}$'
+                               and correo !~ '[\r\n]'
+                             ),
   respuestas               jsonb not null default '{}' check (octet_length(respuestas::text) <= 20000),
   archivos                 jsonb not null default '{}' check (octet_length(archivos::text) <= 5000),  -- pregunta -> {ruta, nombre}
   estado                   text not null default 'nueva'
@@ -288,6 +297,13 @@ create index idx_pagos_periodo             on pagos (periodo, empleado_id);
 
 -- Funciones de apoyo -----------------------------------------------------
 
+create function es_empleado_activo() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from empleados where id = auth.uid() and activo
+  )
+$$;
+
 create function es_admin() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
@@ -298,7 +314,7 @@ $$;
 -- ¿La persona autenticada es el supervisor (activo) de este empleado?
 create function es_supervisor_de(p_empleado uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from empleados where id = auth.uid() and activo)
+  select es_empleado_activo()
      and exists (select 1 from empleados where id = p_empleado and supervisor_id = auth.uid())
 $$;
 
@@ -310,15 +326,72 @@ language sql stable security definer set search_path = public as $$
   select e.id, e.nombres, e.apellidos, e.cargo, e.telefono, e.correo_corporativo
     from empleados e
    where e.supervisor_id = auth.uid() and e.activo
-     and exists (select 1 from empleados yo where yo.id = auth.uid() and yo.activo)
+     and es_empleado_activo()
 $$;
 
--- Antes de guardar una solicitud de vacaciones: nombre, estado inicial, fecha futura,
--- sin cruces con otras solicitudes vigentes, y aviso para el supervisor.
+-- Cálculo oficial de días hábiles Val-u (excluye fines de semana, Semana Santa y fin de año).
+create function pascua_valu(p_anio integer) returns date
+language plpgsql immutable set search_path = public as $$
+declare
+  a integer := p_anio % 19;
+  b integer := p_anio / 100;
+  c integer := p_anio % 100;
+  d integer := b / 4;
+  e integer := b % 4;
+  f integer := (b + 8) / 25;
+  g integer := (b - f + 1) / 3;
+  h integer := (19 * a + b - d - g + 15) % 30;
+  i integer := c / 4;
+  k integer := c % 4;
+  l integer := (32 + 2 * e + 2 * i - h - k) % 7;
+  m integer := (a + 11 * h + 22 * l) / 451;
+  mes integer := (h + l - 7 * m + 114) / 31;
+  dia integer := ((h + l - 7 * m + 114) % 31) + 1;
+begin
+  return make_date(p_anio, mes, dia);
+end $$;
+
+create function dias_habiles_valu(p_inicio date, p_fin date) returns integer
+language sql immutable set search_path = public as $$
+  select case
+    when p_inicio is null or p_fin is null or p_fin < p_inicio then 0
+    when (p_fin - p_inicio) > 120 then null
+    else (
+      select count(*)::integer
+        from generate_series(p_inicio, p_fin, interval '1 day') as gs(dia)
+       where extract(isodow from gs.dia) < 6
+         and gs.dia::date not in (
+           make_date(extract(year from gs.dia)::integer, 1, 1),
+           make_date(extract(year from gs.dia)::integer, 12, 24),
+           make_date(extract(year from gs.dia)::integer, 12, 25),
+           make_date(extract(year from gs.dia)::integer, 12, 31),
+           pascua_valu(extract(year from gs.dia)::integer) - 3,
+           pascua_valu(extract(year from gs.dia)::integer) - 2
+         )
+    )
+  end
+$$;
+
+-- Antes de guardar una solicitud de vacaciones: valida días hábiles, antigüedad, saldo anual,
+-- serializa por empleado para evitar solapes concurrentes y encola el aviso al supervisor.
 create function preparar_vacaciones() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare
+  v_emp empleados;
+  v_indice integer := 0;
+  v_periodo_inicio date;
+  v_periodo_fin date;
+  v_elegible_desde date;
+  v_derecho integer;
+  v_usados integer;
+  v_anticipacion integer;
 begin
-  select nombres || ' ' || apellidos into new.empleado_nombre from empleados where id = new.empleado_id;
+  select * into v_emp from empleados where id = new.empleado_id and activo for update;
+  if not found then
+    raise exception 'Tu acceso está desactivado';
+  end if;
+
+  new.empleado_nombre := v_emp.nombres || ' ' || v_emp.apellidos;
   new.estado := 'pendiente';
   new.motivo_rechazo := null;
   new.contra_fecha_inicio := null;
@@ -326,9 +399,55 @@ begin
   new.contra_dias := null;
   new.resuelta_por := null;
   new.resuelta_en := null;
+  new.creada_en := now();
+
   if new.fecha_inicio <= current_date then
     raise exception 'La fecha de inicio debe ser posterior a hoy';
   end if;
+  if new.fecha_fin < new.fecha_inicio then
+    raise exception 'La fecha final no puede ser anterior a la inicial';
+  end if;
+  if new.fecha_inicio > (current_date + interval '2 years')::date then
+    raise exception 'No puedes solicitar vacaciones con más de 2 años de anticipación';
+  end if;
+  if (new.fecha_fin - new.fecha_inicio) > 60 then
+    raise exception 'El rango de fechas elegido es demasiado amplio';
+  end if;
+
+  new.dias := dias_habiles_valu(new.fecha_inicio, new.fecha_fin);
+  if new.dias is null or new.dias < 1 or new.dias > 20 then
+    raise exception 'Las fechas elegidas deben incluir entre 1 y 20 días hábiles';
+  end if;
+
+  if new.fecha_inicio < v_emp.fecha_ingreso then
+    raise exception 'La fecha de inicio es anterior a tu ingreso a Val-u';
+  end if;
+
+  while (v_emp.fecha_ingreso + make_interval(months => 12 * (v_indice + 1)))::date <= new.fecha_inicio loop
+    v_indice := v_indice + 1;
+  end loop;
+  v_periodo_inicio := (v_emp.fecha_ingreso + make_interval(months => 12 * v_indice))::date;
+  v_periodo_fin := ((v_emp.fecha_ingreso + make_interval(months => 12 * (v_indice + 1)))::date - 1);
+  v_elegible_desde := case when v_indice = 0 then (v_emp.fecha_ingreso + interval '6 months')::date else v_periodo_inicio end;
+  v_derecho := least(12 + 2 * v_indice, 20);
+
+  if new.fecha_inicio < v_elegible_desde then
+    raise exception 'Podrás tomar vacaciones a partir de los 6 meses de ingreso';
+  end if;
+  if new.fecha_fin > v_periodo_fin then
+    raise exception 'Las vacaciones no pueden cruzar tu aniversario de ingreso; divide la solicitud en dos';
+  end if;
+
+  select coalesce(sum(dias), 0)::integer into v_usados
+    from vacaciones_solicitudes
+   where empleado_id = new.empleado_id
+     and estado in ('aprobada', 'pendiente', 'contraoferta_pendiente')
+     and fecha_inicio between v_periodo_inicio and v_periodo_fin;
+
+  if new.dias > greatest(v_derecho - v_usados, 0) then
+    raise exception 'No tienes suficientes días disponibles en este período';
+  end if;
+
   if exists (
     select 1 from vacaciones_solicitudes v
      where v.empleado_id = new.empleado_id and v.estado in ('pendiente', 'contraoferta_pendiente', 'aprobada')
@@ -339,6 +458,10 @@ begin
   ) then
     raise exception 'Ya tienes una solicitud que se cruza con estas fechas';
   end if;
+
+  v_anticipacion := dias_habiles_valu(current_date + 1, least(new.fecha_inicio - 1, current_date + 45));
+  new.poca_anticipacion := (v_anticipacion < 10);
+
   insert into avisos_pendientes (tipo, empleado_id, referencia_id)
   values ('vacaciones_solicitada', new.empleado_id, new.id);
   return new;
@@ -351,12 +474,15 @@ create trigger trg_preparar_vacaciones
 create function cancelar_vacaciones(p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
+  if not es_empleado_activo() then
+    raise exception 'Tu acceso está desactivado';
+  end if;
   update vacaciones_solicitudes set estado = 'cancelada', resuelta_en = now()
    where id = p_id and empleado_id = auth.uid() and estado = 'pendiente';
   if not found then raise exception 'Solo puedes cancelar solicitudes pendientes'; end if;
 end $$;
 
--- Aprueba o rechaza: el supervisor de la persona o un administrador, nunca la propia solicitud.
+-- Aprueba, rechaza o propone contraoferta: el supervisor de la persona o un administrador, nunca la propia solicitud.
 create function resolver_vacaciones(
   p_id uuid, p_aprobar boolean, p_motivo text,
   p_contra_inicio date default null, p_contra_fin date default null, p_contra_dias integer default null
@@ -364,17 +490,62 @@ create function resolver_vacaciones(
 language plpgsql security definer set search_path = public as $$
 declare
   v vacaciones_solicitudes;
+  v_emp empleados;
+  v_contra_habiles integer;
+  v_indice integer := 0;
+  v_periodo_inicio date;
+  v_periodo_fin date;
+  v_elegible_desde date;
+  v_derecho integer;
+  v_usados integer;
 begin
-  select * into v from vacaciones_solicitudes where id = p_id and estado = 'pendiente' for update;
-  if not found then raise exception 'Solicitud no disponible'; end if;
-  if v.empleado_id = auth.uid() then raise exception 'No puedes resolver tu propia solicitud'; end if;
-  if not (es_admin() or es_supervisor_de(v.empleado_id)) then
-    raise exception 'No eres supervisor de esta persona';
+  if not es_empleado_activo() then
+    raise exception 'Tu acceso está desactivado';
+  end if;
+  select * into v
+    from vacaciones_solicitudes
+   where id = p_id
+     and estado = 'pendiente'
+     and empleado_id <> auth.uid()
+     and (es_admin() or es_supervisor_de(empleado_id))
+     for update;
+  if not found then
+    raise exception 'Solicitud no disponible o sin permisos';
   end if;
   if p_contra_inicio is not null or p_contra_fin is not null or p_contra_dias is not null then
-    if p_contra_inicio is null or p_contra_fin is null or p_contra_dias is null
-       or p_contra_inicio <= current_date or p_contra_fin < p_contra_inicio or p_contra_dias not between 1 and 20 then
-      raise exception 'Revisa las fechas y los días de la contraoferta';
+    if p_contra_inicio is null or p_contra_fin is null
+       or p_contra_inicio <= current_date or p_contra_fin < p_contra_inicio then
+      raise exception 'Revisa las fechas de la contraoferta';
+    end if;
+    if p_contra_inicio > (current_date + interval '2 years')::date or (p_contra_fin - p_contra_inicio) > 60 then
+      raise exception 'Las fechas de la contraoferta están fuera del rango permitido';
+    end if;
+    v_contra_habiles := dias_habiles_valu(p_contra_inicio, p_contra_fin);
+    if v_contra_habiles is null or v_contra_habiles < 1 or v_contra_habiles > 20 then
+      raise exception 'La contraoferta debe incluir entre 1 y 20 días hábiles';
+    end if;
+    select * into v_emp from empleados where id = v.empleado_id for update;
+    if p_contra_inicio < v_emp.fecha_ingreso then
+      raise exception 'Las fechas de la contraoferta son anteriores al ingreso del empleado';
+    end if;
+    while (v_emp.fecha_ingreso + make_interval(months => 12 * (v_indice + 1)))::date <= p_contra_inicio loop
+      v_indice := v_indice + 1;
+    end loop;
+    v_periodo_inicio := (v_emp.fecha_ingreso + make_interval(months => 12 * v_indice))::date;
+    v_periodo_fin := ((v_emp.fecha_ingreso + make_interval(months => 12 * (v_indice + 1)))::date - 1);
+    v_elegible_desde := case when v_indice = 0 then (v_emp.fecha_ingreso + interval '6 months')::date else v_periodo_inicio end;
+    v_derecho := least(12 + 2 * v_indice, 20);
+    if p_contra_inicio < v_elegible_desde or p_contra_fin > v_periodo_fin then
+      raise exception 'Las fechas de la contraoferta están fuera del período habilitado del empleado';
+    end if;
+    select coalesce(sum(dias), 0)::integer into v_usados
+      from vacaciones_solicitudes
+     where empleado_id = v.empleado_id
+       and id <> p_id
+       and estado in ('aprobada', 'pendiente', 'contraoferta_pendiente')
+       and fecha_inicio between v_periodo_inicio and v_periodo_fin;
+    if v_contra_habiles > greatest(v_derecho - v_usados, 0) then
+      raise exception 'La contraoferta supera los días disponibles del empleado en ese período';
     end if;
     if exists (
       select 1 from vacaciones_solicitudes x where x.empleado_id = v.empleado_id and x.id <> p_id
@@ -386,7 +557,7 @@ begin
     ) then raise exception 'La contraoferta se cruza con otra solicitud vigente'; end if;
     update vacaciones_solicitudes
        set estado = 'contraoferta_pendiente', contra_fecha_inicio = p_contra_inicio,
-           contra_fecha_fin = p_contra_fin, contra_dias = p_contra_dias,
+           contra_fecha_fin = p_contra_fin, contra_dias = v_contra_habiles,
            resuelta_por = auth.uid(), resuelta_en = now()
      where id = p_id;
     insert into avisos_pendientes (tipo, empleado_id, referencia_id)
@@ -453,42 +624,100 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from formularios_reclutamiento where id = p_id and estado = 'publicado')
 $$;
 
--- ¿La persona autenticada (activa) está asignada como entrevistadora de esta postulación?
+-- ¿La persona autenticada (activa) está asignada como entrevistadora de esta postulación en fase activa?
 create function es_entrevistador_de_postulacion(p_postulacion_id uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from empleados where id = auth.uid() and activo)
+  select es_empleado_activo()
      and exists (
        select 1 from postulaciones
         where id = p_postulacion_id
-          and (entrevistador_tecnico_id = auth.uid() or entrevistador_ceo_id = auth.uid())
+          and (
+            (entrevistador_tecnico_id = auth.uid() and estado in ('entrevista_tecnica', 'entrevista_ceo', 'oferta'))
+            or (entrevistador_ceo_id = auth.uid() and estado in ('entrevista_ceo', 'oferta'))
+          )
      )
 $$;
 
 create function es_entrevistador_de_formulario(p_formulario_id uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from empleados where id = auth.uid() and activo)
-     and (
-       exists (
-         select 1 from formularios_reclutamiento_config c
-          where c.formulario_id = p_formulario_id
-            and (c.supervisor_id = auth.uid() or c.ceo_id = auth.uid())
-       )
-       or exists (
-         select 1 from postulaciones p
-          where p.formulario_id = p_formulario_id
-            and (p.entrevistador_tecnico_id = auth.uid() or p.entrevistador_ceo_id = auth.uid())
-       )
+  select es_empleado_activo()
+     and exists (
+       select 1 from postulaciones p
+        where p.formulario_id = p_formulario_id
+          and (
+            (p.entrevistador_tecnico_id = auth.uid() and p.estado in ('entrevista_tecnica', 'entrevista_ceo', 'oferta'))
+            or (p.entrevistador_ceo_id = auth.uid() and p.estado in ('entrevista_ceo', 'oferta'))
+          )
      )
 $$;
 
--- Al recibir una postulación: se fuerzan los valores iniciales (quien envía no decide el estado ni
--- los entrevistadores) y se encola el aviso para el administrador.
+-- RPC pública para cargar un formulario publicado sin exponer enlace_agenda ni creado_por.
+create function formulario_publico_por_slug(p_slug text)
+returns table (
+  id uuid,
+  slug text,
+  titulo text,
+  cargo text,
+  tipo text,
+  modalidad text,
+  estado text,
+  preguntas jsonb,
+  creado_en timestamptz
+)
+language sql stable security definer set search_path = public as $$
+  select f.id, f.slug, f.titulo, f.cargo, f.tipo, f.modalidad, f.estado, f.preguntas, f.creado_en
+    from formularios_reclutamiento f
+   where f.slug = p_slug and f.estado = 'publicado'
+   limit 1
+$$;
+
+-- RPC para entrevistadores asignados: entrega únicamente preguntas y preguntas técnicas (nunca salario_referencia ni enlace_agenda).
+create function formularios_para_entrevistador(p_ids uuid[])
+returns table (
+  id uuid,
+  titulo text,
+  cargo text,
+  tipo text,
+  modalidad text,
+  preguntas jsonb,
+  preguntas_tecnicas jsonb
+)
+language sql stable security definer set search_path = public as $$
+  select f.id, f.titulo, f.cargo, f.tipo, f.modalidad, f.preguntas, coalesce(c.preguntas_tecnicas, '[]'::jsonb)
+    from formularios_reclutamiento f
+    left join formularios_reclutamiento_config c on c.formulario_id = f.id
+   where f.id = any(p_ids)
+     and (es_admin() or es_entrevistador_de_formulario(f.id))
+$$;
+
+-- Al recibir una postulación: valida correo, JSONB y rutas de archivos, fuerza los valores iniciales
+-- y encola el aviso para el administrador.
 create function preparar_postulacion() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
   cfg formularios_reclutamiento_config;
 begin
   select * into cfg from formularios_reclutamiento_config where formulario_id = new.formulario_id;
+  new.nombre := trim(coalesce(new.nombre, ''));
+  new.correo := trim(coalesce(new.correo, ''));
+  if new.correo !~ '^[^\s,;<>()"''@]+@[^\s,;<>()"''@]+\.[^\s,;<>()"''@]{2,}$' or new.correo ~ '[\r\n]' then
+    raise exception 'Indica un correo electrónico válido';
+  end if;
+  if new.respuestas is null or jsonb_typeof(new.respuestas) <> 'object'
+     or exists (select 1 from jsonb_each(new.respuestas) where jsonb_typeof(value) <> 'string') then
+    raise exception 'Formato de respuestas no válido';
+  end if;
+  if new.archivos is null or jsonb_typeof(new.archivos) <> 'object'
+     or exists (
+       select 1 from jsonb_each(new.archivos)
+        where jsonb_typeof(value) <> 'object'
+           or jsonb_typeof(value -> 'ruta') <> 'string'
+           or jsonb_typeof(value -> 'nombre') <> 'string'
+           or (value ->> 'ruta') not like (new.id::text || '/%')
+           or (value ->> 'ruta') like '%..%'
+     ) then
+    raise exception 'Formato de archivos adjuntos no válido';
+  end if;
   new.estado := 'nueva';
   new.notas := null;
   new.invitada_en := null;
@@ -556,6 +785,7 @@ declare
   v_promedio numeric(3,2);
   v_global numeric(3,2);
   v_nuevo_estado text;
+  v_claves_validas text[];
 begin
   if p_fase not in ('th', 'tecnica', 'ceo') then
     raise exception 'Fase de entrevista no válida';
@@ -579,13 +809,26 @@ begin
     if p.estado in ('descartada', 'contratada') then
       raise exception 'Esta postulación ya está cerrada';
     end if;
-    if p_fase = 'tecnica' and p.estado not in ('entrevista_tecnica', 'entrevista_ceo', 'oferta') then
-      raise exception 'Esta postulación aún no está en fase técnica';
+    if p_fase = 'tecnica' and p.estado <> 'entrevista_tecnica' then
+      raise exception 'Esta postulación ya no se encuentra en fase técnica';
     end if;
-    if p_fase = 'ceo' and p.estado not in ('entrevista_ceo', 'oferta') then
-      raise exception 'Esta postulación aún no está en fase final';
+    if p_fase = 'ceo' and p.estado <> 'entrevista_ceo' then
+      raise exception 'Esta postulación ya no se encuentra en fase final';
     end if;
   end if;
+
+  if p_respuestas is not null and (
+    jsonb_typeof(p_respuestas) <> 'object'
+    or exists (select 1 from jsonb_each(p_respuestas) where jsonb_typeof(value) <> 'string')
+  ) then
+    raise exception 'Formato de respuestas de entrevista no válido';
+  end if;
+
+  v_claves_validas := case p_fase
+    when 'th' then array['basicas', 'cv', 'soft_skills', 'operativas']
+    when 'tecnica' then array['dominio_tecnico', 'resolucion_practica', 'comunicacion_equipo']
+    else array['motivacion_valores', 'resiliencia_aprendizaje', 'cultura_remoto']
+  end;
 
   if p_puntajes is null or jsonb_typeof(p_puntajes) <> 'object' then
     raise exception 'Indica al menos una calificación de 1 a 5 estrellas';
@@ -593,8 +836,9 @@ begin
   if exists (
     select 1 from jsonb_each_text(p_puntajes)
      where value !~ '^[1-5]$'
+        or not (key = any(v_claves_validas))
   ) then
-    raise exception 'Cada calificación debe ser un número entero entre 1 y 5 estrellas';
+    raise exception 'Cada calificación debe corresponder a un bloque válido con 1 a 5 estrellas';
   end if;
   select round(avg(value::numeric), 2) into v_promedio from jsonb_each_text(p_puntajes);
   if v_promedio is null then
@@ -775,22 +1019,29 @@ begin
   values (auth.uid(), 'perfil_completado', 'empleados', auth.uid());
 end $$;
 
--- Tras cambiar la contraseña temporal (o al recuperarla), libera el bloqueo de primer acceso.
-create function marcar_clave_cambiada() returns void
+-- Limpia debe_cambiar_clave únicamente cuando auth.users.encrypted_password cambia de verdad.
+-- Así ningún usuario puede evadir el cambio de clave temporal llamando un RPC directo.
+create function public.sincronizar_cambio_clave_auth() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  update empleados
-     set debe_cambiar_clave = false
-   where id = auth.uid() and activo;
-  if not found then
-    raise exception 'Tu acceso está desactivado';
+  if new.encrypted_password is distinct from old.encrypted_password then
+    update public.empleados
+       set debe_cambiar_clave = false
+     where id = new.id and activo and debe_cambiar_clave;
+    if found then
+      insert into public.auditoria (usuario_id, accion, tabla, registro_id)
+      values (new.id, 'clave_cambiada', 'empleados', new.id);
+    end if;
   end if;
-  insert into auditoria (usuario_id, accion, tabla, registro_id)
-  values (auth.uid(), 'clave_cambiada', 'empleados', auth.uid());
+  return new;
 end $$;
 
+create trigger trg_sincronizar_cambio_clave_auth
+  after update of encrypted_password on auth.users
+  for each row execute function public.sincronizar_cambio_clave_auth();
+
 -- Permite confirmar o corregir datos bancarios únicamente durante la encuesta inicial
--- (antes de que preferencias.completada pase a true). Después solo se cambian por solicitud.
+-- (una sola vez y antes de que preferencias.completada pase a true). Después solo por solicitud.
 create function confirmar_datos_bancarios_iniciales(
   p_cuenta_banco text,
   p_cuenta_numero text,
@@ -799,6 +1050,7 @@ create function confirmar_datos_bancarios_iniciales(
 ) returns void
 language plpgsql security definer set search_path = public as $$
 declare
+  v_emp empleados;
   v_banco text := nullif(trim(coalesce(p_cuenta_banco, '')), '');
   v_numero text := nullif(regexp_replace(coalesce(p_cuenta_numero, ''), '\D', '', 'g'), '');
   v_tipo text := nullif(trim(coalesce(p_cuenta_tipo, '')), '');
@@ -806,7 +1058,8 @@ declare
   v_previo datos_financieros;
   v_cambio boolean := false;
 begin
-  if not exists (select 1 from empleados where id = auth.uid() and activo) then
+  select * into v_emp from empleados where id = auth.uid() and activo for update;
+  if not found then
     raise exception 'Tu acceso está desactivado';
   end if;
   if exists (select 1 from preferencias where empleado_id = auth.uid() and completada) then
@@ -829,6 +1082,13 @@ begin
     coalesce(v_previo.cuenta_tipo, '') <> coalesce(v_tipo, '') or
     coalesce(v_previo.otro_metodo_pago, '') <> coalesce(v_otro, '');
 
+  if v_emp.datos_bancarios_confirmados_en is not null then
+    if v_cambio then
+      raise exception 'Tus datos bancarios iniciales ya fueron confirmados; usa una solicitud de cambio para editarlos';
+    end if;
+    return;
+  end if;
+
   insert into datos_financieros (empleado_id, cuenta_banco, cuenta_numero, cuenta_tipo, otro_metodo_pago, actualizado_en)
   values (auth.uid(), v_banco, v_numero, v_tipo, v_otro, now())
   on conflict (empleado_id) do update set
@@ -837,6 +1097,10 @@ begin
     cuenta_tipo = excluded.cuenta_tipo,
     otro_metodo_pago = excluded.otro_metodo_pago,
     actualizado_en = now();
+
+  update empleados
+     set datos_bancarios_confirmados_en = now()
+   where id = auth.uid();
 
   if v_cambio then
     insert into avisos_pendientes (tipo, empleado_id)
@@ -872,11 +1136,12 @@ begin
   return actualizados;
 end $$;
 
--- Si editan preferencias ya respondidas, se encola un aviso para el admin.
+-- Si editan preferencias ya respondidas, se impide revertir completada y se encola un aviso.
 create function avisar_edicion_preferencias() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if old.completada then
+    new.completada := true;
     insert into avisos_pendientes (tipo, empleado_id)
     values ('preferencias_editadas', new.empleado_id);
     insert into auditoria (usuario_id, accion, tabla, registro_id)
@@ -885,6 +1150,62 @@ begin
   new.actualizado_en = now();
   return new;
 end $$;
+
+-- Solicitudes de cambio: valida campo contra lista cerrada y rellena valor_anterior en el servidor.
+create function preparar_solicitud_cambio() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  destino jsonb;
+  v_actual text;
+  mapa constant jsonb := '{
+    "nombres": ["empleados","nombres"], "apellidos": ["empleados","apellidos"],
+    "ci": ["empleados","ci"], "rif": ["empleados","rif"], "fechaNacimiento": ["empleados","fecha_nacimiento"],
+    "correoPersonal": ["empleados","correo_personal"], "telefono": ["empleados","telefono"],
+    "pais": ["empleados","pais"], "ciudad": ["empleados","ciudad"],
+    "pmBanco": ["datos_financieros","pm_banco"], "pmTelefono": ["datos_financieros","pm_telefono"],
+    "pmCi": ["datos_financieros","pm_ci"], "cuentaBanco": ["datos_financieros","cuenta_banco"],
+    "cuentaNumero": ["datos_financieros","cuenta_numero"], "cuentaTipo": ["datos_financieros","cuenta_tipo"],
+    "otroMetodoPago": ["datos_financieros","otro_metodo_pago"]
+  }';
+begin
+  if not es_empleado_activo() then
+    raise exception 'Tu acceso está desactivado';
+  end if;
+  destino := mapa -> new.campo;
+  if destino is null then
+    raise exception 'Campo no permitido';
+  end if;
+  new.valor_nuevo := trim(coalesce(new.valor_nuevo, ''));
+  if new.valor_nuevo = '' or length(new.valor_nuevo) > 500 then
+    raise exception 'Indica un valor nuevo válido';
+  end if;
+  execute format('select %I::text from %I where %I = $1',
+    destino ->> 1, destino ->> 0,
+    case when destino ->> 0 = 'empleados' then 'id' else 'empleado_id' end)
+    into v_actual using new.empleado_id;
+  new.valor_anterior := v_actual;
+  new.estado := 'pendiente'::estado_solicitud;
+  new.motivo_rechazo := null;
+  new.resuelta_por := null;
+  new.resuelta_en := null;
+  new.creada_en := now();
+  return new;
+end $$;
+
+create trigger trg_preparar_solicitud_cambio
+  before insert on solicitudes_cambio
+  for each row execute function preparar_solicitud_cambio();
+
+create function preparar_auditoria() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.creada_en := now();
+  return new;
+end $$;
+
+create trigger trg_preparar_auditoria
+  before insert on auditoria
+  for each row execute function preparar_auditoria();
 
 -- Aprobar o rechazar una solicitud de cambio, en una sola transacción.
 -- El campo se valida contra una lista cerrada (nunca se arma SQL con texto libre).
@@ -951,55 +1272,55 @@ alter table postulaciones enable row level security;
 alter table postulacion_evaluaciones enable row level security;
 alter table pagos enable row level security;
 
--- Empleados: ver el propio perfil o todos si es admin. Editar: solo admin
--- (el empleado usa completar_perfil o solicitudes de cambio).
-create policy emp_ver   on empleados for select using (id = auth.uid() or es_admin());
-create policy emp_admin on empleados for all    using (es_admin()) with check (es_admin());
+-- Empleados: ver el propio perfil (solo activos) o todos si es admin. Editar: solo admin.
+create policy emp_ver   on empleados for select to authenticated using ((id = auth.uid() and es_empleado_activo()) or es_admin());
+create policy emp_admin on empleados for all    to authenticated using (es_admin()) with check (es_admin());
 
--- Datos financieros: el empleado ve y crea los suyos; cambiarlos es del admin.
-create policy fin_ver     on datos_financieros for select using (empleado_id = auth.uid() or es_admin());
-create policy fin_crear   on datos_financieros for insert with check (empleado_id = auth.uid());
-create policy fin_admin   on datos_financieros for all    using (es_admin()) with check (es_admin());
+-- Datos financieros: el empleado activo ve y crea los suyos; cambiarlos es del admin.
+create policy fin_ver     on datos_financieros for select to authenticated using ((empleado_id = auth.uid() and es_empleado_activo()) or es_admin());
+create policy fin_crear   on datos_financieros for insert to authenticated with check (empleado_id = auth.uid() and es_empleado_activo());
+create policy fin_admin   on datos_financieros for all    to authenticated using (es_admin()) with check (es_admin());
 
 -- Compensación: solo admin.
-create policy comp_admin on compensacion for all using (es_admin()) with check (es_admin());
+create policy comp_admin on compensacion for all to authenticated using (es_admin()) with check (es_admin());
 
--- Preferencias: el empleado lee y edita las suyas; el admin solo lee.
-create policy pref_ver    on preferencias for select using (empleado_id = auth.uid() or es_admin());
-create policy pref_crear  on preferencias for insert with check (empleado_id = auth.uid());
-create policy pref_editar on preferencias for update using (empleado_id = auth.uid())
-                                                    with check (empleado_id = auth.uid());
+-- Preferencias: el empleado activo lee y edita las suyas; el admin solo lee.
+create policy pref_ver    on preferencias for select to authenticated using ((empleado_id = auth.uid() and es_empleado_activo()) or es_admin());
+create policy pref_crear  on preferencias for insert to authenticated with check (empleado_id = auth.uid() and es_empleado_activo());
+create policy pref_editar on preferencias for update to authenticated using (empleado_id = auth.uid() and es_empleado_activo())
+                                                                     with check (empleado_id = auth.uid() and es_empleado_activo());
 
--- Documentos: el empleado sube su cédula y su foto (cada subida es una fila nueva);
+-- Documentos: el empleado activo sube su cédula y su foto (cada subida es una fila nueva);
 -- solo el admin puede modificar o borrar filas.
-create policy doc_ver    on documentos for select using (empleado_id = auth.uid() or es_admin());
-create policy doc_crear  on documentos for insert with check (empleado_id = auth.uid());
-create policy doc_admin  on documentos for all    using (es_admin()) with check (es_admin());
+create policy doc_ver    on documentos for select to authenticated using ((empleado_id = auth.uid() and es_empleado_activo()) or es_admin());
+create policy doc_crear  on documentos for insert to authenticated
+  with check (
+    empleado_id = auth.uid()
+    and es_empleado_activo()
+    and starts_with(ruta, auth.uid()::text || '/' || tipo || '-')
+  );
+create policy doc_admin  on documentos for all    to authenticated using (es_admin()) with check (es_admin());
 
--- Solicitudes: el empleado crea y ve las suyas; el admin las resuelve.
-create policy sol_ver    on solicitudes_cambio for select using (empleado_id = auth.uid() or es_admin());
-create policy sol_crear  on solicitudes_cambio for insert with check (empleado_id = auth.uid() and estado = 'pendiente');
-create policy sol_admin  on solicitudes_cambio for update using (es_admin()) with check (es_admin());
+-- Solicitudes: el empleado activo crea y ve las suyas; el admin las resuelve.
+create policy sol_ver    on solicitudes_cambio for select to authenticated using ((empleado_id = auth.uid() and es_empleado_activo()) or es_admin());
+create policy sol_crear  on solicitudes_cambio for insert to authenticated with check (empleado_id = auth.uid() and es_empleado_activo() and estado = 'pendiente');
+create policy sol_admin  on solicitudes_cambio for update to authenticated using (es_admin()) with check (es_admin());
 
--- Vacaciones: cada persona ve las suyas; el supervisor, las de su equipo; el admin, todas.
+-- Vacaciones: cada persona activa ve las suyas; el supervisor, las de su equipo; el admin, todas.
 -- Crear: solo las propias. Aprobar, rechazar y cancelar: solo mediante las funciones.
-create policy vac_ver   on vacaciones_solicitudes for select
-  using (empleado_id = auth.uid() or es_admin() or es_supervisor_de(empleado_id));
-create policy vac_crear on vacaciones_solicitudes for insert
-  with check (empleado_id = auth.uid());
+create policy vac_ver   on vacaciones_solicitudes for select to authenticated
+  using ((empleado_id = auth.uid() and es_empleado_activo()) or es_admin() or es_supervisor_de(empleado_id));
+create policy vac_crear on vacaciones_solicitudes for insert to authenticated
+  with check (empleado_id = auth.uid() and es_empleado_activo());
 
--- Reclutamiento: cualquiera puede ver formularios PUBLICADOS y enviar una postulación a uno
--- publicado; el administrador gestiona todo. Entrevistadores asignados solo ven sus postulaciones.
+-- Reclutamiento: el público usa formulario_publico_por_slug() y envía postulaciones; entrevistadores
+-- usan formularios_para_entrevistador() y solo ven postulaciones y evaluaciones de su fase activa.
 create policy form_ver_publico on formularios_reclutamiento for select to anon
   using (estado = 'publicado');
-create policy form_ver_autenticado on formularios_reclutamiento for select to authenticated
-  using (estado = 'publicado' or es_admin() or es_entrevistador_de_formulario(id));
 create policy form_admin   on formularios_reclutamiento for all to authenticated
   using (es_admin()) with check (es_admin());
 create policy form_cfg_admin on formularios_reclutamiento_config for all to authenticated
   using (es_admin()) with check (es_admin());
-create policy form_cfg_entrevistador on formularios_reclutamiento_config for select to authenticated
-  using (es_entrevistador_de_formulario(formulario_id));
 create policy post_enviar  on postulaciones for insert to anon, authenticated
   with check (formulario_publicado(formulario_id));
 create policy post_entrevistador on postulaciones for select to authenticated
@@ -1007,22 +1328,32 @@ create policy post_entrevistador on postulaciones for select to authenticated
 create policy post_admin   on postulaciones for all to authenticated
   using (es_admin()) with check (es_admin());
 create policy eval_ver     on postulacion_evaluaciones for select to authenticated
-  using (es_admin() or es_entrevistador_de_postulacion(postulacion_id));
+  using (
+    es_admin()
+    or exists (
+      select 1 from postulaciones p
+       where p.id = postulacion_id
+         and es_empleado_activo()
+         and (
+           (p.entrevistador_ceo_id = auth.uid() and p.estado in ('entrevista_ceo', 'oferta'))
+           or (p.entrevistador_tecnico_id = auth.uid() and p.estado in ('entrevista_tecnica', 'entrevista_ceo', 'oferta') and fase in ('th', 'tecnica'))
+         )
+    )
+  );
 create policy pt_ver       on plantillas_rubrica_tecnica for select to authenticated
-  using (exists (select 1 from empleados e where e.id = auth.uid() and e.activo));
+  using (es_empleado_activo());
 create policy pt_admin     on plantillas_rubrica_tecnica for all to authenticated
   using (es_admin()) with check (es_admin());
 
--- Pagos: cada persona ve SOLO sus pagos ya marcados como pagados (los borradores y pendientes no);
--- el administrador gestiona todo.
-create policy pagos_propios on pagos for select
-  using (empleado_id = auth.uid() and estado = 'pagado');
-create policy pagos_admin   on pagos for all
+-- Pagos: cada persona activa ve SOLO sus pagos ya marcados como pagados; el administrador gestiona todo.
+create policy pagos_propios on pagos for select to authenticated
+  using (empleado_id = auth.uid() and es_empleado_activo() and estado = 'pagado');
+create policy pagos_admin   on pagos for all to authenticated
   using (es_admin()) with check (es_admin());
 
--- Auditoría y avisos: lectura para admin; inserción directa de auditoría permitida solo a admin.
+-- Auditoría y avisos: lectura para admin; inserción directa de auditoría permitida solo a admin con su propio usuario_id.
 create policy aud_ver       on auditoria         for select to authenticated using (es_admin());
-create policy aud_admin_ins on auditoria         for insert to authenticated with check (es_admin());
+create policy aud_admin_ins on auditoria         for insert to authenticated with check (es_admin() and usuario_id = auth.uid());
 create policy avi_ver       on avisos_pendientes for select to authenticated using (es_admin());
 
 -- Permisos de tablas para la API de datos de Supabase (mínimo privilegio; siempre filtrados por RLS).
@@ -1034,7 +1365,9 @@ grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
 grant execute on all functions in schema public to service_role;
 
-grant select on formularios_reclutamiento to anon;
+-- anon nunca lee enlace_agenda ni creado_por.
+grant select (id, slug, titulo, cargo, tipo, modalidad, estado, preguntas, creado_en)
+  on formularios_reclutamiento to anon;
 grant insert on postulaciones to anon;
 
 grant select, insert, update, delete on
@@ -1065,80 +1398,105 @@ grant select on
 to authenticated;
 
 -- Endurecimiento de privilegios: el rol anónimo (anon) nunca debe poder invocar funciones RPC
--- internas; solo necesita formulario_publicado() para la política de envío de postulaciones.
+-- internas; solo necesita formulario_publicado() y formulario_publico_por_slug().
 revoke execute on function
+  es_empleado_activo(),
   es_admin(),
   es_supervisor_de(uuid),
   mi_equipo(),
+  pascua_valu(integer),
+  dias_habiles_valu(date, date),
   cancelar_vacaciones(uuid),
   resolver_vacaciones(uuid, boolean, text, date, date, integer),
   responder_contraoferta_vacaciones(uuid, boolean),
   es_entrevistador_de_postulacion(uuid),
   es_entrevistador_de_formulario(uuid),
+  formularios_para_entrevistador(uuid[]),
   invitar_a_entrevista(uuid),
   guardar_evaluacion_postulacion(uuid, text, jsonb, jsonb, boolean, text, boolean),
   registrar_correo_reclutamiento(uuid, text, text),
   preparar_pagos_mes(date),
   avisar_pago(uuid),
   completar_perfil(text, text, date, text, text, text, text),
-  marcar_clave_cambiada(),
   confirmar_datos_bancarios_iniciales(text, text, text, text),
   asignar_responsable_departamento(text, uuid),
   resolver_solicitud(uuid, boolean, text)
 from public, anon;
 
 grant execute on function
+  es_empleado_activo(),
   es_admin(),
   es_supervisor_de(uuid),
   mi_equipo(),
+  pascua_valu(integer),
+  dias_habiles_valu(date, date),
   cancelar_vacaciones(uuid),
   resolver_vacaciones(uuid, boolean, text, date, date, integer),
   responder_contraoferta_vacaciones(uuid, boolean),
   es_entrevistador_de_postulacion(uuid),
   es_entrevistador_de_formulario(uuid),
+  formularios_para_entrevistador(uuid[]),
   invitar_a_entrevista(uuid),
   guardar_evaluacion_postulacion(uuid, text, jsonb, jsonb, boolean, text, boolean),
   registrar_correo_reclutamiento(uuid, text, text),
   preparar_pagos_mes(date),
   avisar_pago(uuid),
   completar_perfil(text, text, date, text, text, text, text),
-  marcar_clave_cambiada(),
   confirmar_datos_bancarios_iniciales(text, text, text, text),
   asignar_responsable_departamento(text, uuid),
   resolver_solicitud(uuid, boolean, text)
 to authenticated;
 
--- Almacenamiento de pagos: bucket privado "pagos" (public = false), 5 MB por archivo y solo
--- application/pdf, image/jpeg, image/png, image/webp. Ruta: {empleado_id}/{AAAA-MM}/{tipo}-{marca}.{ext}.
--- Solo el administrador sube; la persona descarga únicamente los documentos de SUS pagos ya pagados.
--- create policy pagos_obj_admin   on storage.objects for all to authenticated
---   using (bucket_id = 'pagos' and es_admin()) with check (bucket_id = 'pagos' and es_admin());
--- create policy pagos_obj_propios on storage.objects for select to authenticated
---   using (bucket_id = 'pagos' and (storage.foldername(name))[1] = auth.uid()::text
---          and exists (select 1 from pagos p where p.empleado_id = auth.uid() and p.estado = 'pagado'
---                      and name in (p.factura_ruta, p.retencion_ruta)));
+revoke execute on function formulario_publico_por_slug(text) from public;
+grant execute on function formulario_publico_por_slug(text) to anon, authenticated;
 
--- Almacenamiento de postulaciones: bucket privado "postulaciones" (public = false), con límite de
--- 5 MB por archivo; PDF, Word, PowerPoint, OpenDocument e imágenes JPG/PNG/WEBP (se configura al crearlo).
--- Cualquiera puede SUBIR; solo el administrador o entrevistadores asignados pueden VER.
--- create policy post_obj_subir on storage.objects for insert to anon, authenticated
---   with check (bucket_id = 'postulaciones');
--- create policy post_obj_ver   on storage.objects for select to authenticated
---   using (
---     bucket_id = 'postulaciones'
---     and (
---       es_admin()
---       or exists (
---         select 1 from postulaciones p
---          where p.id::text = (storage.foldername(name))[1]
---            and es_entrevistador_de_postulacion(p.id)
---       )
---     )
---   );
+-- Almacenamiento privado (buckets + políticas RLS de Storage) ------------------------------------
 
--- Almacenamiento: bucket privado "documentos", carpeta por empleado.
--- (Se crea desde Supabase: public = false.)
--- create policy doc_obj_ver   on storage.objects for select
---   using (bucket_id = 'documentos' and ((storage.foldername(name))[1] = auth.uid()::text or es_admin()));
--- create policy doc_obj_subir on storage.objects for insert
---   with check (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('documentos', 'documentos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp']),
+  ('pagos', 'pagos', false, 5242880, array['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+  ('postulaciones', 'postulaciones', false, 5242880, array[
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'application/vnd.oasis.opendocument.text',
+    'application/vnd.oasis.opendocument.presentation',
+    'image/jpeg',
+    'image/png',
+    'image/webp'
+  ])
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+create policy pagos_obj_admin   on storage.objects for all to authenticated
+  using (bucket_id = 'pagos' and es_admin()) with check (bucket_id = 'pagos' and es_admin());
+create policy pagos_obj_propios on storage.objects for select to authenticated
+  using (bucket_id = 'pagos' and es_empleado_activo()
+         and (storage.foldername(name))[1] = auth.uid()::text
+         and exists (select 1 from pagos p where p.empleado_id = auth.uid() and p.estado = 'pagado'
+                     and name in (p.factura_ruta, p.retencion_ruta)));
+
+create policy post_obj_subir on storage.objects for insert to anon, authenticated
+  with check (bucket_id = 'postulaciones');
+create policy post_obj_ver   on storage.objects for select to authenticated
+  using (
+    bucket_id = 'postulaciones'
+    and (
+      es_admin()
+      or exists (
+        select 1 from postulaciones p
+         where p.id::text = (storage.foldername(name))[1]
+           and es_entrevistador_de_postulacion(p.id)
+      )
+    )
+  );
+
+create policy doc_obj_ver   on storage.objects for select to authenticated
+  using (bucket_id = 'documentos' and (es_admin() or ((storage.foldername(name))[1] = auth.uid()::text and es_empleado_activo())));
+create policy doc_obj_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text and es_empleado_activo());

@@ -40,23 +40,27 @@ function reconstruirPreguntasTecnicasGuardadas(
   baseFormulario: string[],
   respuestasPrevias?: Record<string, string>,
 ): string[] {
-  if (!respuestasPrevias) return baseFormulario
+  const baseLimitada = baseFormulario.slice(0, 10)
+  if (!respuestasPrevias) return baseLimitada
   const indices = new Set<number>()
   for (const k of Object.keys(respuestasPrevias)) {
     const m = k.match(/^(?:__pregunta__)?tec_(\d+)$/)
-    if (m) indices.add(Number(m[1]))
+    if (m) {
+      const n = Number(m[1])
+      if (Number.isSafeInteger(n) && n >= 1 && n <= 10) indices.add(n)
+    }
   }
   const maximoGuardado = indices.size > 0 ? Math.max(...indices) : 0
-  if (maximoGuardado === 0) return baseFormulario
-  const total = Math.max(baseFormulario.length, maximoGuardado)
+  if (maximoGuardado === 0) return baseLimitada
+  const total = Math.min(10, Math.max(baseLimitada.length, maximoGuardado))
   const resultado: string[] = []
   for (let i = 1; i <= total; i += 1) {
     const guardada = (respuestasPrevias[clavePreguntaEditada(`tec_${i}`)] ?? '').trim()
-    const deForm = (baseFormulario[i - 1] ?? '').trim()
+    const deForm = (baseLimitada[i - 1] ?? '').trim()
     const texto = guardada || deForm
     if (texto) resultado.push(texto)
   }
-  return resultado.length > 0 ? resultado : baseFormulario
+  return resultado.length > 0 ? resultado : baseLimitada
 }
 
 type FormularioResumen = Pick<
@@ -160,7 +164,14 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
   )
   const [editandoPreguntaId, setEditandoPreguntaId] = useState<string | null>(null)
   const [borradorPregunta, setBorradorPregunta] = useState('')
-  const [puntajes, setPuntajes] = useState<Record<string, number>>(() => ({ ...(previa?.puntajes ?? {}) }))
+  const [puntajes, setPuntajes] = useState<Record<string, number>>(() => {
+    const iniciales: Record<string, number> = {}
+    for (const b of bloques) {
+      const n = previa?.puntajes?.[b.id]
+      if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 5) iniciales[b.id] = n
+    }
+    return iniciales
+  })
   const [avanza, setAvanza] = useState<boolean | null>(() => (previa ? previa.avanza : null))
   const [comentarios, setComentarios] = useState(() => previa?.comentarios ?? '')
   const [verPostulacion, setVerPostulacion] = useState(false)
@@ -278,9 +289,14 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
       respuestasCombinadas[clavePreguntaEditada(id)] = texto
     }
 
+    const puntajesLimpios: Record<string, number> = {}
+    for (const b of bloques) {
+      puntajesLimpios[b.id] = puntajes[b.id]
+    }
+
     setGuardando(true)
     try {
-      await onGuardar({ fase, respuestas: respuestasCombinadas, puntajes, avanza, comentarios, avanzarEstado: true })
+      await onGuardar({ fase, respuestas: respuestasCombinadas, puntajes: puntajesLimpios, avanza, comentarios, avanzarEstado: true })
       onCerrar()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la evaluación')

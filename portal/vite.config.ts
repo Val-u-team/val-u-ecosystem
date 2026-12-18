@@ -9,9 +9,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['logo-blanco.webp', 'fonts/*.woff2'],
       manifest: {
-        name: 'Directorio de Empleados Val-u',
-        short_name: 'Val-u',
-        description: 'Portal de información de los empleados de Val-u',
+        name: 'Ecosystem Val-u',
+        short_name: 'Ecosystem Val-u',
+        description: 'Ecosystem Val-u — La evolución de nuestro ambiente de trabajo',
         lang: 'es',
         theme_color: '#05539a',
         background_color: '#ffffff',

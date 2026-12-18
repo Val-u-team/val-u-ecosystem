@@ -71,8 +71,15 @@ export const MESES = [
 ]
 
 // CSV con BOM y separador ";" para que Excel lo abra bien en español.
+// Neutraliza prefijos de fórmulas (=, +, -, @, tab, CR) para prevenir inyección CSV.
 export function descargarCsv(nombre: string, filas: string[][]) {
-  const celda = (v: string) => `"${v.replace(/"/g, '""')}"`
+  const celda = (valor: string) => {
+    const v = String(valor ?? '')
+    let i = 0
+    while (i < v.length && v.charCodeAt(i) <= 32) i += 1
+    const seguro = /^[=+\-@\t\r]/.test(v) || /^[=+\-@]/.test(v.slice(i)) ? `'${v}` : v
+    return `"${seguro.replace(/"/g, '""')}"`
+  }
   const texto = '﻿' + filas.map((f) => f.map(celda).join(';')).join('\r\n')
   const url = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')

@@ -43,7 +43,7 @@ export default function NuevaClave() {
     <div className="acceso">
       <section className="acceso-marca">
         <img src="/logo-blanco.webp" alt="Val-u" />
-        <h1>Directorio de empleados</h1>
+        <h1>Ecosystem Val-u</h1>
       </section>
       <section className="acceso-formulario">
         <form className="tarjeta" onSubmit={enviar}>

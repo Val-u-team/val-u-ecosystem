@@ -215,7 +215,7 @@ export default function ModalCorreosReclutamiento({
               ))}
             </div>
             <div className="vista-correo-pie">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </div>
           </div>
         )}

@@ -15,6 +15,16 @@ const responder = (cuerpo: unknown, estado = 200) =>
     headers: { ...cabeceras, 'Content-Type': 'application/json' },
   })
 
+const ORIGENES_PERMITIDOS = /^https:\/\/((ecosystem|directorio)\.myval-u\.com|ecosystem-val-u\.pages\.dev|(ecosystem|directorio)-val-u(-pruebas)?\.adrian28morales\.workers\.dev)$/
+
+function resolverPortalUrl(req: Request): string {
+  const configurado = (Deno.env.get('PORTAL_URL') ?? '').trim().replace(/\/+$/, '')
+  if (configurado && configurado.startsWith('https://')) return configurado
+  const origen = (req.headers.get('origin') ?? '').trim().replace(/\/+$/, '')
+  if (ORIGENES_PERMITIDOS.test(origen)) return origen
+  return 'https://ecosystem.myval-u.com'
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cabeceras })
 
@@ -40,9 +50,9 @@ Deno.serve(async (req) => {
   }
   const rol = d.rol === 'admin' ? 'admin' : 'empleado'
 
-  const origen = req.headers.get('origin') ?? ''
+  const portalUrl = resolverPortalUrl(req)
   const { data: invitado, error: errInvitar } = await admin.auth.admin.inviteUserByEmail(correo, {
-    redirectTo: `${origen}/nueva-clave`,
+    redirectTo: `${portalUrl}/nueva-clave`,
   })
   if (errInvitar || !invitado.user) {
     // El detalle técnico queda en los registros del servidor; a quien llama se le da un mensaje sencillo.

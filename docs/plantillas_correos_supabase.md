@@ -1,6 +1,6 @@
 # Plantillas de correos de Supabase Auth — Val-u
 
-Todas estas plantillas están en español y muestran el **logo de Val-u centrado en la parte superior** usando `{{ .SiteURL }}/icono-192.png` (así funciona automáticamente tanto en el enlace de pruebas como luego en `https://directorio.myval-u.com`).
+Todas estas plantillas están en español y muestran el **logo de Val-u centrado en la parte superior** usando `{{ .SiteURL }}/icono-192.png` (así funciona automáticamente tanto en el enlace de pruebas como luego en `https://ecosystem.myval-u.com`).
 
 > **Dónde pegarlas:** En Supabase → **Authentication → Emails → Templates**, selecciona cada plantilla, reemplaza **Subject** y **Message (Body)** y guarda con **Save**.  
 > Verifica que en **Authentication → URL Configuration** el **Site URL** no tenga `/` al final.
@@ -11,7 +11,7 @@ Todas estas plantillas están en español y muestran el **logo de Val-u centrado
 
 **Subject:**
 ```text
-Restablece tu contraseña — Directorio Val-u
+Restablece tu contraseña — Ecosystem Val-u
 ```
 
 **Body (HTML):**
@@ -63,7 +63,7 @@ Restablece tu contraseña — Directorio Val-u
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>
@@ -129,7 +129,7 @@ Restablece tu contraseña — Directorio Val-u
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>
@@ -146,7 +146,7 @@ Restablece tu contraseña — Directorio Val-u
 
 **Subject:**
 ```text
-Confirma tu correo — Directorio Val-u
+Confirma tu correo — Ecosystem Val-u
 ```
 
 **Body (HTML):**
@@ -194,7 +194,7 @@ Confirma tu correo — Directorio Val-u
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>
@@ -211,7 +211,7 @@ Confirma tu correo — Directorio Val-u
 
 **Subject:**
 ```text
-Tu enlace de acceso — Directorio Val-u
+Tu enlace de acceso — Ecosystem Val-u
 ```
 
 **Body (HTML):**
@@ -259,7 +259,7 @@ Tu enlace de acceso — Directorio Val-u
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>
@@ -276,7 +276,7 @@ Tu enlace de acceso — Directorio Val-u
 
 **Subject:**
 ```text
-Confirma tu nuevo correo — Directorio Val-u
+Confirma tu nuevo correo — Ecosystem Val-u
 ```
 
 **Body (HTML):**
@@ -324,7 +324,7 @@ Confirma tu nuevo correo — Directorio Val-u
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>
@@ -341,7 +341,7 @@ Confirma tu nuevo correo — Directorio Val-u
 
 **Subject:**
 ```text
-Tu código de verificación — Directorio Val-u
+Tu código de verificación — Ecosystem Val-u
 ```
 
 **Body (HTML):**
@@ -382,7 +382,7 @@ Tu código de verificación — Directorio Val-u
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>

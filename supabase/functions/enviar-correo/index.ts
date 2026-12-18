@@ -26,14 +26,21 @@ const TIPOS_RECLUTAMIENTO = new Set([
   'rechazo',
 ])
 
-const ORIGENES_PERMITIDOS = /^https:\/\/(directorio\.myval-u\.com|directorio-val-u(-pruebas)?\.adrian28morales\.workers\.dev)$/
+const ORIGENES_PERMITIDOS = /^https:\/\/((ecosystem|directorio)\.myval-u\.com|ecosystem-val-u\.pages\.dev|(ecosystem|directorio)-val-u(-pruebas)?\.adrian28morales\.workers\.dev)$/
+const CORREO_UNICO = /^[^\s,;<>()"'@\r\n]+@[^\s,;<>()"'@\r\n]+\.[^\s,;<>()"'@\r\n]{2,}$/
+
+function correoSeguro(valor: unknown): string | null {
+  const limpio = String(valor ?? '').trim()
+  if (!limpio || limpio.length > 200 || !CORREO_UNICO.test(limpio)) return null
+  return limpio
+}
 
 function resolverPortalUrl(req: Request): string {
   const configurado = (Deno.env.get('PORTAL_URL') ?? '').trim().replace(/\/+$/, '')
   if (configurado && configurado.startsWith('https://')) return configurado
   const origen = (req.headers.get('origin') ?? '').trim().replace(/\/+$/, '')
   if (ORIGENES_PERMITIDOS.test(origen)) return origen
-  return 'https://directorio-val-u-pruebas.adrian28morales.workers.dev'
+  return 'https://ecosystem.myval-u.com'
 }
 
 function escaparHtml(texto: string): string {
@@ -148,7 +155,7 @@ function construirHtmlValu({
           </tr>
           <tr>
             <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-              <strong>Val-u</strong> · Directorio de Empleados
+              <strong>Ecosystem Val-u</strong> · Portal del Equipo
             </td>
           </tr>
         </table>
@@ -164,7 +171,7 @@ function crearTransporteSmtp() {
   const port = Number(Deno.env.get('SMTP_PORT') ?? '465') || 465
   const user = (Deno.env.get('SMTP_USER') ?? '').trim()
   const pass = (Deno.env.get('SMTP_PASS') ?? '').trim()
-  const fromName = (Deno.env.get('SMTP_FROM_NAME') ?? 'Val-u · Directorio de Empleados').trim()
+  const fromName = (Deno.env.get('SMTP_FROM_NAME') ?? 'Ecosystem Val-u').trim()
 
   if (!user || !pass) {
     return null
@@ -247,10 +254,10 @@ Deno.serve(async (req) => {
 
     const primerNombre = String(reservado.nombres ?? '').trim().split(/\s+/)[0] || 'hola'
     const nombreCompleto = `${reservado.nombres ?? ''} ${reservado.apellidos ?? ''}`.trim()
-    const correoDestino = String(reservado.correo_corporativo ?? '').trim()
+    const correoDestino = correoSeguro(reservado.correo_corporativo)
     const fechaLegible = fechaHoraVenezuela(ahora)
 
-    if (!correoDestino || !correoDestino.includes('@')) {
+    if (!correoDestino) {
       await admin.from('empleados').update({ bienvenida_enviada_en: null }).eq('id', usuario.user.id)
       return responder({ error: 'No hay correo corporativo registrado' }, 400)
     }
@@ -291,7 +298,7 @@ Deno.serve(async (req) => {
     try {
       await smtp.transporter.sendMail({
         from: smtp.from,
-        to: correoDestino,
+        to: { address: correoDestino, name: '' },
         subject: asunto,
         text: textoPlano,
         html,
@@ -348,8 +355,9 @@ Deno.serve(async (req) => {
       .select('id, nombre, correo')
       .eq('id', postulacionId)
       .maybeSingle()
-    if (!post || !post.correo) {
-      return responder({ error: 'Postulación no encontrada o sin correo válido' }, 404)
+    const correoCandidato = correoSeguro(post?.correo)
+    if (!post || !correoCandidato) {
+      return responder({ error: 'Postulación no encontrada o sin un correo electrónico válido' }, 400)
     }
 
     const html = construirHtmlValu({
@@ -361,7 +369,7 @@ Deno.serve(async (req) => {
     try {
       await smtp.transporter.sendMail({
         from: smtp.from,
-        to: post.correo.trim(),
+        to: { address: correoCandidato, name: '' },
         replyTo,
         subject: asunto,
         text: cuerpo,
@@ -408,7 +416,8 @@ Deno.serve(async (req) => {
       .select('nombres, correo_corporativo')
       .eq('id', pago.empleado_id)
       .maybeSingle()
-    if (!emp || !emp.correo_corporativo) {
+    const correoEmpleado = correoSeguro(emp?.correo_corporativo)
+    if (!emp || !correoEmpleado) {
       return responder({ error: 'Empleado sin correo corporativo registrado' }, 404)
     }
 
@@ -430,7 +439,7 @@ Deno.serve(async (req) => {
     try {
       await smtp.transporter.sendMail({
         from: smtp.from,
-        to: emp.correo_corporativo.trim(),
+        to: { address: correoEmpleado, name: '' },
         replyTo,
         subject: asunto,
         text: `${cuerpo}\n\n${portalUrl}/mis-pagos`,

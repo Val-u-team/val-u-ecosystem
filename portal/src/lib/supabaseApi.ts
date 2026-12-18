@@ -3,6 +3,7 @@ import type { Api, CambiosEmpleado } from './api'
 import { FINANCIEROS_VACIOS, PREFERENCIAS_VACIAS, valorActual } from './campos'
 import { errorDeArchivoPago, errorDePago } from './pagos'
 import { esVisible, ordenarPostulacionesPorCalidad, respuestasVisibles, slugDe } from './reclutamiento'
+import { errorDeImagen } from './utiles'
 import { hoyISO } from './vacaciones'
 import type {
   BorradorEvaluacion, BorradorPlantillaTecnica, Compensacion, DatosAlta, DatosPrimerIngreso, DocumentoPago, Empleado,
@@ -81,6 +82,35 @@ export function crearSupabaseApi(): Api {
     }
   }
 
+  const EXTENSION_IMAGEN = /^(jpe?g|png|webp)$/
+
+  const mapaTextos = (crudo: unknown): Record<string, string> => {
+    if (!crudo || typeof crudo !== 'object' || Array.isArray(crudo)) return {}
+    const limpio: Record<string, string> = {}
+    for (const [k, v] of Object.entries(crudo as Record<string, unknown>)) {
+      if (typeof v === 'string') limpio[k] = v
+      else if (typeof v === 'number' || typeof v === 'boolean') limpio[k] = String(v)
+    }
+    return limpio
+  }
+
+  const archivosValidos = (crudo: unknown): Record<string, { ruta: string; nombre: string }> => {
+    if (!crudo || typeof crudo !== 'object' || Array.isArray(crudo)) return {}
+    const limpio: Record<string, { ruta: string; nombre: string }> = {}
+    for (const [k, v] of Object.entries(crudo as Record<string, unknown>)) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const obj = v as Record<string, unknown>
+        if (typeof obj.ruta === 'string' && obj.ruta.trim()) {
+          limpio[k] = {
+            ruta: obj.ruta.trim(),
+            nombre: typeof obj.nombre === 'string' && obj.nombre.trim() ? obj.nombre.trim() : 'archivo',
+          }
+        }
+      }
+    }
+    return limpio
+  }
+
   // Enlaces temporales (5 min) al último archivo de cada tipo: uno para ver y otro para descargar.
   const urlsDeDocumento = async (
     id: string, tipo: 'cedula' | 'rif' | 'foto_perfil', nombreDescarga: string,
@@ -88,9 +118,11 @@ export function crearSupabaseApi(): Api {
     const { data } = await sb.from('documentos').select('ruta').eq('empleado_id', id)
       .eq('tipo', tipo).order('subido_en', { ascending: false }).limit(1).maybeSingle()
     if (!data) return { ver: null, descarga: null }
-    const ruta = (data as Fila).ruta as string
+    const ruta = String((data as Fila).ruta ?? '')
+    if (!ruta.startsWith(`${id}/`)) return { ver: null, descarga: null }
     const bucket = sb.storage.from('documentos')
-    const extension = ruta.split('.').pop() ?? 'jpg'
+    const extCruda = ruta.split('.').pop()?.toLowerCase() ?? ''
+    const extension = EXTENSION_IMAGEN.test(extCruda) ? extCruda : 'jpg'
     const [ver, descarga] = await Promise.all([
       bucket.createSignedUrl(ruta, 300),
       bucket.createSignedUrl(ruta, 300, { download: `${nombreDescarga}.${extension}` }),
@@ -100,7 +132,10 @@ export function crearSupabaseApi(): Api {
 
   // Cada subida usa un nombre nuevo: se conserva el historial y no choca con la anterior.
   const subirDocumento = async (id: string, tipo: 'cedula' | 'rif' | 'foto_perfil', archivo: File) => {
-    const ext = archivo.name.split('.').pop()?.toLowerCase() ?? 'jpg'
+    const problema = errorDeImagen(archivo)
+    if (problema) throw new Error(problema)
+    const extCruda = archivo.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? ''
+    const ext = EXTENSION_IMAGEN.test(extCruda) ? extCruda : 'jpg'
     const ruta = `${id}/${tipo}-${Date.now()}.${ext}`
     const subida = await sb.storage.from('documentos').upload(ruta, archivo, { upsert: false })
     fallo(subida.error)
@@ -159,17 +194,25 @@ export function crearSupabaseApi(): Api {
     if (!Array.isArray(cruda)) return {}
     const mapa: Partial<Record<FaseEntrevista, EvaluacionEntrevista>> = {}
     for (const item of cruda as Fila[]) {
+      if (!item || typeof item !== 'object') continue
       const fase = item.fase as FaseEntrevista
+      const puntajesCrudos = (item.puntajes && typeof item.puntajes === 'object' && !Array.isArray(item.puntajes))
+        ? (item.puntajes as Record<string, unknown>) : {}
+      const puntajes: Record<string, number> = {}
+      for (const [k, v] of Object.entries(puntajesCrudos)) {
+        const n = Number(v)
+        if (Number.isInteger(n) && n >= 1 && n <= 5) puntajes[k] = n
+      }
       mapa[fase] = {
         fase,
-        evaluadorId: (item.evaluador_id as string | null) ?? '',
-        evaluadorNombre: (item.evaluador_nombre as string | null) ?? '',
-        respuestas: (item.respuestas as Record<string, string> | null) ?? {},
-        puntajes: (item.puntajes as Record<string, number> | null) ?? {},
+        evaluadorId: typeof item.evaluador_id === 'string' ? item.evaluador_id : '',
+        evaluadorNombre: typeof item.evaluador_nombre === 'string' ? item.evaluador_nombre : '',
+        respuestas: mapaTextos(item.respuestas),
+        puntajes,
         promedio: Number(item.promedio ?? 0),
         avanza: typeof item.avanza === 'boolean' ? item.avanza : null,
-        comentarios: (item.comentarios as string | null) ?? '',
-        actualizadaEn: (item.actualizada_en as string | null) ?? '',
+        comentarios: typeof item.comentarios === 'string' ? item.comentarios : '',
+        actualizadaEn: typeof item.actualizada_en === 'string' ? item.actualizada_en : '',
       }
     }
     return mapa
@@ -177,15 +220,22 @@ export function crearSupabaseApi(): Api {
 
   const aPostulacion = (f: Fila, urls: Map<string, { ver: string; descarga: string }>): Postulacion => {
     const base = camel<Postulacion>(f)
-    const guardados = (f.archivos ?? {}) as Record<string, { ruta: string; nombre: string }>
+    const guardados = archivosValidos(f.archivos)
+    const checklistCrudo = (f.onboarding_checklist && typeof f.onboarding_checklist === 'object' && !Array.isArray(f.onboarding_checklist))
+      ? (f.onboarding_checklist as Record<string, unknown>) : {}
+    const onboardingChecklist: Record<string, boolean> = {}
+    for (const [k, v] of Object.entries(checklistCrudo)) {
+      if (typeof v === 'boolean') onboardingChecklist[k] = v
+    }
     return {
       ...base,
+      respuestas: mapaTextos(f.respuestas),
       puntajePromedio: f.puntaje_promedio !== null && f.puntaje_promedio !== undefined ? Number(f.puntaje_promedio) : null,
-      entrevistadorTecnicoId: (f.entrevistador_tecnico_id as string | null) ?? '',
-      entrevistadorCeoId: (f.entrevistador_ceo_id as string | null) ?? '',
-      ofertaEnviadaEn: (f.oferta_enviada_en as string | null) ?? '',
-      motivoDescarte: (f.motivo_descarte as string | null) ?? '',
-      onboardingChecklist: (f.onboarding_checklist as Record<string, boolean> | null) ?? {},
+      entrevistadorTecnicoId: typeof f.entrevistador_tecnico_id === 'string' ? f.entrevistador_tecnico_id : '',
+      entrevistadorCeoId: typeof f.entrevistador_ceo_id === 'string' ? f.entrevistador_ceo_id : '',
+      ofertaEnviadaEn: typeof f.oferta_enviada_en === 'string' ? f.oferta_enviada_en : '',
+      motivoDescarte: typeof f.motivo_descarte === 'string' ? f.motivo_descarte : '',
+      onboardingChecklist,
       evaluaciones: aEvaluaciones(f.postulacion_evaluaciones),
       archivos: Object.fromEntries(Object.entries(guardados).map(([preguntaId, a]) => [
         preguntaId, { nombre: a.nombre, ver: urls.get(a.ruta)?.ver ?? '', descarga: urls.get(a.ruta)?.descarga ?? '' },
@@ -194,12 +244,11 @@ export function crearSupabaseApi(): Api {
   }
 
   const leerFormularioPublico = async (slug: string): Promise<FormularioReclutamiento | null> => {
-    // Nunca solicita enlace_agenda ni configuración interna en la consulta pública.
-    const { data, error } = await sb.from('formularios_reclutamiento')
-      .select('id, slug, titulo, cargo, tipo, modalidad, estado, preguntas, creado_en')
-      .eq('slug', slug).eq('estado', 'publicado').maybeSingle()
+    // Usa la RPC pública que solo expone los 9 campos necesarios (nunca enlace_agenda ni creado_por).
+    const { data, error } = await sb.rpc('formulario_publico_por_slug', { p_slug: slug })
     fallo(error)
-    return data ? aFormulario(data as Fila) : null
+    const fila = Array.isArray(data) ? (data[0] as Fila | undefined) : (data as Fila | null)
+    return fila ? aFormulario(fila) : null
   }
 
   // Enlaces temporales (5 min) para ver y descargar archivos de un bucket privado, en dos llamadas en bloque.
@@ -247,7 +296,11 @@ export function crearSupabaseApi(): Api {
       const id = data.session?.user.id
       if (!id) return null
       const e = await empleadoPorId(id)
-      return e && e.activo ? e : null
+      if (!e || !e.activo) {
+        await sb.auth.signOut()
+        return null
+      }
+      return e
     },
 
     onCambioSesion(cb) {
@@ -280,10 +333,10 @@ export function crearSupabaseApi(): Api {
     },
 
     async cambiarClave(nueva) {
+      // El trigger trg_sincronizar_cambio_clave_auth en auth.users limpia debe_cambiar_clave
+      // y audita clave_cambiada automáticamente solo cuando cambia encrypted_password.
       const { error } = await sb.auth.updateUser({ password: nueva })
       fallo(error)
-      const { error: errFlag } = await sb.rpc('marcar_clave_cambiada')
-      fallo(errFlag)
     },
 
     async enviarBienvenidaPrimerAcceso() {
@@ -488,8 +541,7 @@ export function crearSupabaseApi(): Api {
         .eq('formulario_id', formularioId).order('creada_en', { ascending: false })
       fallo(error)
       const filas = (data ?? []) as Fila[]
-      const rutas = filas.flatMap((f) =>
-        Object.values((f.archivos ?? {}) as Record<string, { ruta: string }>).map((a) => a.ruta))
+      const rutas = filas.flatMap((f) => Object.values(archivosValidos(f.archivos)).map((a) => a.ruta))
       const urls = await firmarRutas('postulaciones', rutas)
       return ordenarPostulacionesPorCalidad(filas.map((f) => aPostulacion(f, urls)))
     },
@@ -610,23 +662,34 @@ export function crearSupabaseApi(): Api {
     async misEntrevistasAsignadas(): Promise<EntrevistaAsignada[]> {
       const yo = await miId()
       const { data, error } = await sb.from('postulaciones')
-        .select('*, postulacion_evaluaciones(*), formularios_reclutamiento(id, titulo, cargo, tipo, modalidad, preguntas, formularios_reclutamiento_config(*))')
+        .select('*, postulacion_evaluaciones(*)')
         .or(`entrevistador_tecnico_id.eq.${yo},entrevistador_ceo_id.eq.${yo}`)
         .not('estado', 'in', '(descartada,contratada)')
       fallo(error)
       const filas = (data ?? []) as Fila[]
-      const rutas = filas.flatMap((f) =>
-        Object.values((f.archivos ?? {}) as Record<string, { ruta: string }>).map((a) => a.ruta))
+      const formIds = [...new Set(filas.map((f) => String(f.formulario_id ?? '')).filter(Boolean))]
+      const mapaForms = new Map<string, Fila>()
+      if (formIds.length > 0) {
+        const { data: formsData, error: formsError } = await sb.rpc('formularios_para_entrevistador', { p_ids: formIds })
+        fallo(formsError)
+        for (const fm of (formsData ?? []) as Fila[]) {
+          mapaForms.set(String(fm.id ?? ''), fm)
+        }
+      }
+      const rutas = filas.flatMap((f) => Object.values(archivosValidos(f.archivos)).map((a) => a.ruta))
       const urls = await firmarRutas('postulaciones', rutas)
       const resultado: EntrevistaAsignada[] = []
       for (const f of filas) {
         const post = aPostulacion(f, urls)
-        const formFila = f.formularios_reclutamiento as Fila | null
+        const formFila = mapaForms.get(post.formularioId)
         if (!formFila) continue
-        const form = aFormulario(formFila)
+        const form = aFormulario({
+          ...formFila,
+          formularios_reclutamiento_config: { preguntas_tecnicas: formFila.preguntas_tecnicas },
+        })
         const resumenForm = {
           id: form.id, titulo: form.titulo, cargo: form.cargo, tipo: form.tipo, modalidad: form.modalidad,
-          preguntas: form.preguntas, preguntasTecnicas: form.preguntasTecnicas, salarioReferencia: form.salarioReferencia,
+          preguntas: form.preguntas, preguntasTecnicas: form.preguntasTecnicas, salarioReferencia: '',
         }
         if (post.entrevistadorTecnicoId === yo && (post.estado === 'entrevista_tecnica' || Boolean(post.evaluaciones.tecnica))) {
           resultado.push({ postulacion: post, formulario: resumenForm, faseAsignada: 'tecnica', yaEvaluada: Boolean(post.evaluaciones.tecnica) })
@@ -765,12 +828,10 @@ export function crearSupabaseApi(): Api {
     },
 
     async cambiarActivo(id, activo) {
-      const { error } = await sb.from('empleados').update({ activo }).eq('id', id)
-      fallo(error)
-      await sb.from('auditoria').insert({
-        usuario_id: await miId(), accion: activo ? 'empleado_reactivado' : 'empleado_dado_de_baja',
-        tabla: 'empleados', registro_id: id,
+      const { data, error } = await sb.functions.invoke('gestionar-acceso', {
+        body: { empleadoId: id, activo },
       })
+      if (error || data?.error) throw new Error(data?.error ?? error?.message ?? 'No se pudo actualizar el acceso del empleado')
     },
 
     async solicitudesPendientes() {

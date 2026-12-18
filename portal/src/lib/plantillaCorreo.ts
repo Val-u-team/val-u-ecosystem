@@ -54,7 +54,7 @@ export function construirCorreoHtmlValu(asunto: string, cuerpo: string, origen =
         </tr>
         <tr>
           <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
-            <strong>Val-u</strong> · Directorio de Empleados
+            <strong>Ecosystem Val-u</strong> · Portal del Equipo
           </td>
         </tr>
       </table>
