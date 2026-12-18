@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import BienvenidaAnimada, { hayBienvenidaPendiente } from '../components/BienvenidaAnimada'
 import FormularioPreferencias from '../components/FormularioPreferencias'
 import { FINANCIEROS_VACIOS, PREFERENCIAS_VACIAS, preferenciasCompletas } from '../lib/campos'
 import { errorDeImagen, reducirFotoPerfil } from '../lib/utiles'
@@ -22,6 +23,7 @@ export default function PrimerIngreso() {
   const [prefs, setPrefs] = useState<Preferencias>({ ...PREFERENCIAS_VACIAS })
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
+  const [mostrarBienvenida, setMostrarBienvenida] = useState(() => hayBienvenidaPendiente())
 
   const personalOk = Object.values(personal).every((v) => v.trim() !== '')
   const digitosCuenta = fin.cuentaNumero.replace(/\D/g, '')
@@ -72,7 +74,11 @@ export default function PrimerIngreso() {
   const ponerFin = (k: keyof Financieros, v: string) => setFin({ ...fin, [k]: v })
 
   return (
-    <main className="pagina">
+    <>
+      {mostrarBienvenida && (
+        <BienvenidaAnimada nombre={usuario?.nombres} onTerminar={() => setMostrarBienvenida(false)} />
+      )}
+      <main className="pagina">
       <div className="cabecera-pagina">
         <h1>Bienvenido, {usuario?.nombres}</h1>
         <button type="button" className="secundario chico" onClick={() => void salir()}>Cerrar sesión</button>
@@ -164,5 +170,6 @@ export default function PrimerIngreso() {
         </div>
       </div>
     </main>
+    </>
   )
 }

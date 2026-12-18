@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import BienvenidaAnimada, { hayBienvenidaPendiente } from '../components/BienvenidaAnimada'
 import FormularioPreferencias from '../components/FormularioPreferencias'
 import { FINANCIEROS_VACIOS, preferenciasCompletas } from '../lib/campos'
 import type { Financieros, Preferencias } from '../types'
@@ -35,6 +36,7 @@ export default function MisPreferencias({ inicial = false }: { inicial?: boolean
   const [mensaje, setMensaje] = useState('')
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
+  const [mostrarBienvenida, setMostrarBienvenida] = useState(() => Boolean(inicial && hayBienvenidaPendiente()))
 
   useEffect(() => {
     api.miFicha().then((f) => {
@@ -53,7 +55,16 @@ export default function MisPreferencias({ inicial = false }: { inicial?: boolean
     }).catch((e: Error) => setError(e.message))
   }, [api])
 
-  if (!prefs) return error ? <p className={inicial ? 'pagina error' : 'error'}>{error}</p> : <p className={inicial ? 'pagina suave' : 'suave'}>Cargando…</p>
+  if (!prefs) {
+    return (
+      <>
+        {mostrarBienvenida && (
+          <BienvenidaAnimada nombre={usuario?.nombres} onTerminar={() => setMostrarBienvenida(false)} />
+        )}
+        {error ? <p className={inicial ? 'pagina error' : 'error'}>{error}</p> : <p className={inicial ? 'pagina suave' : 'suave'}>Cargando…</p>}
+      </>
+    )
+  }
 
   const tieneDatosGuardados = datosBancariosValidos(finOriginal)
   const finActivo = decisionBanco === 'editar' ? finEdit : finOriginal
@@ -239,5 +250,12 @@ export default function MisPreferencias({ inicial = false }: { inicial?: boolean
     </>
   )
 
-  return inicial ? <main className="pagina">{contenido}</main> : contenido
+  return inicial ? (
+    <>
+      {mostrarBienvenida && (
+        <BienvenidaAnimada nombre={usuario?.nombres} onTerminar={() => setMostrarBienvenida(false)} />
+      )}
+      <main className="pagina">{contenido}</main>
+    </>
+  ) : contenido
 }

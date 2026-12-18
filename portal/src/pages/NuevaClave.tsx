@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { marcarBienvenidaPendiente } from '../components/BienvenidaAnimada'
 import CampoClave from '../components/CampoClave'
 
 // Destino del enlace de invitación y de recuperación de contraseña.
@@ -20,7 +21,11 @@ export default function NuevaClave() {
     if (clave !== repetida) return setError('Las contraseñas no coinciden.')
     setEnviando(true)
     try {
+      const mostrarBienvenida = Boolean(
+        usuario?.debeCambiarClave || !usuario?.perfilCompleto || !usuario?.preferenciasCompletadas,
+      )
       await api.cambiarClave(clave)
+      if (mostrarBienvenida) marcarBienvenidaPendiente()
       await refrescar()
       navegar('/', { replace: true })
     } catch (err) {

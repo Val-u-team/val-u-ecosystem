@@ -369,6 +369,131 @@ a.boton.acento:hover { background: #e5ad00; }
 .acceso-formulario .tarjeta { width: 100%; max-width: 400px; }
 .pista-demo { background: #fff8dc; border: 1px solid var(--amarillo); border-radius: 10px; padding: 10px 12px; font-size: 0.82rem; margin-top: 14px; }
 
+/* Animación de bienvenida de primer acceso (estilo primer encendido) */
+.bienvenida-pantalla {
+  position: fixed; inset: 0; z-index: 120; overflow: hidden;
+  background: linear-gradient(145deg, #032c54 0%, var(--azul) 52%, #04417a 100%);
+  color: #fff; display: flex; flex-direction: column;
+  opacity: 1; transform: scale(1);
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bienvenida-pantalla.saliendo { opacity: 0; transform: scale(1.02); pointer-events: none; }
+.bienvenida-aura {
+  position: absolute; border-radius: 50%; filter: blur(90px); pointer-events: none;
+  animation: bienvenidaFlotar 9s ease-in-out infinite alternate;
+}
+.bienvenida-aura-celeste {
+  width: min(52vw, 460px); height: min(52vw, 460px);
+  top: -12%; left: -10%; background: rgb(56 182 255 / 26%);
+}
+.bienvenida-aura-dorada {
+  width: min(48vw, 420px); height: min(48vw, 420px);
+  bottom: -14%; right: -10%; background: rgb(252 193 20 / 20%);
+  animation-delay: -3s;
+}
+.bienvenida-barra {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 20px 8px;
+}
+.bienvenida-logo {
+  height: 52px; width: auto; display: block;
+  animation: bienvenidaSubirSuave 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+button.bienvenida-saltar {
+  position: absolute; right: 20px; top: 24px;
+  background: rgb(255 255 255 / 12%); color: #fff;
+  border: 1px solid rgb(255 255 255 / 24%);
+  padding: 6px 14px; font-size: 0.82rem; font-weight: 700;
+}
+button.bienvenida-saltar:hover:not(:disabled) {
+  background: rgb(255 255 255 / 22%); color: #fff;
+}
+.bienvenida-centro {
+  position: relative; z-index: 2; flex: 1;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px 24px 64px; text-align: center;
+}
+.bienvenida-escena-intro {
+  max-width: 720px; width: 100%;
+  transition: opacity 0.65s ease, transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bienvenida-escena-intro.desvanecer { opacity: 0; transform: translateY(-20px); }
+.bienvenida-hola {
+  margin: 0 0 18px; color: #fff; text-transform: none; letter-spacing: -0.02em;
+  font-size: clamp(2.5rem, 7.5vw, 4.6rem); line-height: 1.08;
+  animation: bienvenidaHolaEntrada 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bienvenida-hola.arriba { transform: translateY(-8px); }
+.bienvenida-escribir {
+  margin: 0 0 14px; min-height: 1.4em;
+  font-size: clamp(1.25rem, 3.6vw, 2.05rem); font-weight: 700;
+  color: rgb(255 255 255 / 96%); letter-spacing: 0.01em;
+  transition: opacity 0.4s ease;
+}
+.bienvenida-escribir.oculta { opacity: 0; }
+.bienvenida-marca { color: var(--amarillo); }
+.bienvenida-cursor {
+  display: inline-block; width: 2.5px; height: 1.05em; margin-left: 3px;
+  vertical-align: -0.14em; background: var(--celeste); border-radius: 2px;
+  animation: bienvenidaCursor 0.75s steps(1) infinite;
+}
+.bienvenida-lema {
+  margin: 0; font-size: clamp(1rem, 2.4vw, 1.3rem);
+  color: rgb(232 243 255 / 88%);
+  opacity: 0; transform: translateY(12px);
+  transition: opacity 0.85s ease, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bienvenida-lema.visible { opacity: 1; transform: translateY(0); }
+.bienvenida-escena-encuesta {
+  max-width: 580px; width: 100%;
+  animation: bienvenidaSubirSuave 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bienvenida-etiqueta {
+  display: inline-block; margin-bottom: 16px;
+  padding: 5px 14px; border-radius: 999px;
+  background: rgb(252 193 20 / 16%); border: 1px solid rgb(252 193 20 / 48%);
+  color: var(--amarillo); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em;
+}
+.bienvenida-invitacion {
+  margin: 0 0 14px; color: #fff; text-transform: none; letter-spacing: -0.01em;
+  font-size: clamp(1.5rem, 4.4vw, 2.3rem); line-height: 1.25;
+}
+.bienvenida-detalle {
+  margin: 0 0 28px; color: rgb(232 243 255 / 84%); font-size: 1rem;
+}
+button.bienvenida-comenzar {
+  background: var(--amarillo); color: var(--azul-oscuro);
+  padding: 14px 36px; font-size: 1.05rem; font-weight: 700;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 24%);
+  animation: bienvenidaSubirSuave 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+button.bienvenida-comenzar:hover:not(:disabled) {
+  background: #ffd042; color: var(--azul-oscuro); transform: translateY(-1px);
+}
+@keyframes bienvenidaHolaEntrada {
+  from { opacity: 0; transform: translateY(26px) scale(0.95); filter: blur(6px); }
+  to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+@keyframes bienvenidaSubirSuave {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes bienvenidaFlotar {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(18px, 14px) scale(1.08); }
+}
+@keyframes bienvenidaCursor {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bienvenida-aura, .bienvenida-logo, .bienvenida-hola, .bienvenida-escena-encuesta, button.bienvenida-comenzar {
+    animation: none !important; transition: none !important;
+  }
+}
+
 @media (max-width: 760px) {
   .acceso { grid-template-columns: 1fr; }
   .acceso-marca { padding: 24px 16px; }
