@@ -25,7 +25,11 @@ export default function NuevaClave() {
         usuario?.debeCambiarClave || !usuario?.perfilCompleto || !usuario?.preferenciasCompletadas,
       )
       await api.cambiarClave(clave)
-      if (mostrarBienvenida) marcarBienvenidaPendiente()
+      if (mostrarBienvenida) {
+        marcarBienvenidaPendiente()
+        // Disparo no bloqueante: envía la constancia de primer acceso en segundo plano.
+        void api.enviarBienvenidaPrimerAcceso().catch(() => {})
+      }
       await refrescar()
       navegar('/', { replace: true })
     } catch (err) {

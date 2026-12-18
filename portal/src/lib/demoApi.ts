@@ -371,6 +371,7 @@ export function crearDemoApi(): Api {
       const r = e.registros.find((x) => x.empleado.id === sessionStorage.getItem(CLAVE_SESION))
       if (r) { r.empleado.debeCambiarClave = false; guardar(e) }
     },
+    async enviarBienvenidaPrimerAcceso() { /* en modo demo no envía correos reales */ },
 
     async miFicha() {
       await pausa()

@@ -286,6 +286,12 @@ export function crearSupabaseApi(): Api {
       fallo(errFlag)
     },
 
+    async enviarBienvenidaPrimerAcceso() {
+      await sb.functions.invoke('enviar-correo', {
+        body: { accion: 'bienvenida_primer_acceso' },
+      })
+    },
+
     async miFicha() { return fichaDe(await miId()) },
 
     async completarPrimerIngreso(d: DatosPrimerIngreso) {

@@ -1,6 +1,8 @@
-// Envío de correos corporativos de Val-u (reclutamiento y avisos de pago) vía SMTP.
-// Solo lo puede ejecutar un administrador activo y el destinatario siempre se obtiene
-// desde la base de datos (nunca es un relay abierto).
+// Envío de correos corporativos de Val-u vía SMTP:
+// - reclutamiento y aviso_pago: solo administradores activos.
+// - bienvenida_primer_acceso: cualquier empleado activo autenticado, exclusivamente para sí mismo
+//   y una sola vez (bloqueo atómico sobre empleados.bienvenida_enviada_en).
+// El destinatario siempre se obtiene desde la base de datos (nunca es un relay abierto).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer@6'
 
@@ -60,17 +62,45 @@ function cuerpoAParrafosHtml(cuerpo: string): string {
     .join('\n')
 }
 
+function fechaHoraVenezuela(fecha: Date): string {
+  const texto = new Intl.DateTimeFormat('es-VE', {
+    dateStyle: 'full',
+    timeStyle: 'short',
+    timeZone: 'America/Caracas',
+  }).format(fecha)
+  return `${texto} (hora de Venezuela, UTC-4)`
+}
+
 function construirHtmlValu({
   logoUrl,
   titulo,
   cuerpo,
+  resumen,
   boton,
 }: {
   logoUrl: string
   titulo: string
   cuerpo: string
+  resumen?: { etiqueta: string; valor: string }[]
   boton?: { texto: string; url: string }
 }): string {
+  const bloqueResumen = resumen && resumen.length > 0
+    ? `
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 22px 0;background-color:#f8fbff;border:1px solid #d9e2ec;border-radius:10px;">
+        <tr>
+          <td style="padding:16px 20px;">
+            <p style="margin:0 0 10px 0;font-size:12px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#05539a;">
+              Constancia de primer inicio de sesión
+            </p>
+            ${resumen.map((item) => `
+              <p style="margin:0 0 6px 0;font-size:14px;line-height:1.5;color:#14263a;">
+                <strong>${escaparHtml(item.etiqueta)}:</strong> ${escaparHtml(item.valor)}
+              </p>`).join('')}
+          </td>
+        </tr>
+      </table>`
+    : ''
+
   const bloqueBoton = boton
     ? `
       <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:22px auto 22px auto;">
@@ -112,6 +142,7 @@ function construirHtmlValu({
                 ${escaparHtml(titulo)}
               </h1>
               ${cuerpoAParrafosHtml(cuerpo)}
+              ${bloqueResumen}
               ${bloqueBoton}
             </td>
           </tr>
@@ -175,7 +206,115 @@ Deno.serve(async (req) => {
     .select('rol, activo, correo_corporativo')
     .eq('id', usuario.user.id)
     .maybeSingle()
-  if (!quien || quien.rol !== 'admin' || !quien.activo) {
+  if (!quien || !quien.activo) {
+    return responder({ error: 'Tu acceso está desactivado' }, 403)
+  }
+
+  let body: Record<string, unknown>
+  try {
+    body = await req.json()
+  } catch {
+    return responder({ error: 'Solicitud inválida' }, 400)
+  }
+
+  const accion = String(body.accion ?? '')
+  const portalUrl = resolverPortalUrl(req)
+  const logoUrl = `${portalUrl}/icono-192.png`
+
+  // Acción permitida a cualquier empleado activo únicamente para su propia constancia de primer acceso.
+  if (accion === 'bienvenida_primer_acceso') {
+    const smtp = crearTransporteSmtp()
+    if (!smtp) {
+      return responder({ ok: false, pendienteConfigSmtp: true })
+    }
+
+    const ahora = new Date()
+    const ahoraIso = ahora.toISOString()
+
+    // Bloqueo atómico: solo una llamada puede reservar el envío cuando bienvenida_enviada_en es NULL.
+    const { data: reservado } = await admin
+      .from('empleados')
+      .update({ bienvenida_enviada_en: ahoraIso })
+      .eq('id', usuario.user.id)
+      .eq('activo', true)
+      .is('bienvenida_enviada_en', null)
+      .select('id, nombres, apellidos, correo_corporativo, cargo, departamento')
+      .maybeSingle()
+
+    if (!reservado) {
+      return responder({ ok: true, yaEnviado: true })
+    }
+
+    const primerNombre = String(reservado.nombres ?? '').trim().split(/\s+/)[0] || 'hola'
+    const nombreCompleto = `${reservado.nombres ?? ''} ${reservado.apellidos ?? ''}`.trim()
+    const correoDestino = String(reservado.correo_corporativo ?? '').trim()
+    const fechaLegible = fechaHoraVenezuela(ahora)
+
+    if (!correoDestino || !correoDestino.includes('@')) {
+      await admin.from('empleados').update({ bienvenida_enviada_en: null }).eq('id', usuario.user.id)
+      return responder({ error: 'No hay correo corporativo registrado' }, 400)
+    }
+
+    const asunto = `¡Bienvenido/a al Ecosystem Val-u, ${primerNombre}!`
+    const cuerpo = [
+      `Hola ${primerNombre},`,
+      '¡te damos la bienvenida oficial al Ecosystem Val-u, la evolución de nuestro ambiente de trabajo!',
+      'Este correo sirve como constancia de tu primer inicio de sesión y activación de cuenta en el Directorio de Empleados.',
+      'Desde tu portal podrás consultar tu perfil, gestionar tus vacaciones, revisar tus comprobantes de pago y mantener tus datos siempre al día.',
+    ].join('\n\n')
+
+    const resumen: { etiqueta: string; valor: string }[] = [
+      { etiqueta: 'Integrante', valor: nombreCompleto },
+      { etiqueta: 'Correo corporativo', valor: correoDestino },
+      { etiqueta: 'Cargo', valor: String(reservado.cargo ?? '—') },
+      ...(reservado.departamento ? [{ etiqueta: 'Departamento', valor: String(reservado.departamento) }] : []),
+      { etiqueta: 'Primer acceso registrado', valor: fechaLegible },
+    ]
+
+    const html = construirHtmlValu({
+      logoUrl,
+      titulo: `¡Bienvenido/a al Ecosystem Val-u, ${primerNombre}!`,
+      cuerpo,
+      resumen,
+      boton: { texto: 'Ir al Ecosystem Val-u', url: portalUrl },
+    })
+
+    const textoPlano = [
+      cuerpo,
+      '',
+      'Constancia de primer inicio de sesión:',
+      ...resumen.map((r) => `- ${r.etiqueta}: ${r.valor}`),
+      '',
+      portalUrl,
+    ].join('\n')
+
+    try {
+      await smtp.transporter.sendMail({
+        from: smtp.from,
+        to: correoDestino,
+        subject: asunto,
+        text: textoPlano,
+        html,
+      })
+    } catch (err) {
+      console.error('Error enviando correo SMTP (bienvenida_primer_acceso):', err)
+      await admin.from('empleados').update({ bienvenida_enviada_en: null }).eq('id', usuario.user.id)
+      return responder({ error: 'No se pudo enviar el correo de bienvenida' })
+    }
+
+    await admin.from('auditoria').insert({
+      usuario_id: usuario.user.id,
+      accion: 'correo_bienvenida_enviado',
+      tabla: 'empleados',
+      registro_id: usuario.user.id,
+      detalle: { correo: correoDestino, enviado_en: ahoraIso },
+    })
+
+    return responder({ ok: true })
+  }
+
+  // Las acciones de reclutamiento y avisos de pago son estrictamente para administradores activos.
+  if (quien.rol !== 'admin') {
     return responder({ error: 'Solo administradores' }, 403)
   }
 
@@ -186,16 +325,6 @@ Deno.serve(async (req) => {
     })
   }
 
-  let body: Record<string, unknown>
-  try {
-    body = await req.json()
-  } catch {
-    return responder({ error: 'Solicitud inválida' }, 400)
-  }
-
-  const portalUrl = resolverPortalUrl(req)
-  const logoUrl = `${portalUrl}/icono-192.png`
-  const accion = String(body.accion ?? '')
   const replyTo = typeof quien.correo_corporativo === 'string' && quien.correo_corporativo.includes('@')
     ? quien.correo_corporativo.trim()
     : undefined

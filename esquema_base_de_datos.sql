@@ -25,9 +25,10 @@ create table empleados (
   ciudad             text,
   cargo              text not null,
   departamento       text,
-  perfil_completo    boolean not null default false,
-  debe_cambiar_clave boolean not null default false,
-  supervisor_id      uuid references empleados(id),        -- quien aprueba sus vacaciones
+  perfil_completo      boolean not null default false,
+  debe_cambiar_clave   boolean not null default false,
+  bienvenida_enviada_en timestamptz,
+  supervisor_id        uuid references empleados(id),        -- quien aprueba sus vacaciones
   creado_en          timestamptz not null default now()
 );
 
@@ -976,7 +977,9 @@ create policy vac_crear on vacaciones_solicitudes for insert
 
 -- Reclutamiento: cualquiera puede ver formularios PUBLICADOS y enviar una postulación a uno
 -- publicado; el administrador gestiona todo. Entrevistadores asignados solo ven sus postulaciones.
-create policy form_ver     on formularios_reclutamiento for select to anon, authenticated
+create policy form_ver_publico on formularios_reclutamiento for select to anon
+  using (estado = 'publicado');
+create policy form_ver_autenticado on formularios_reclutamiento for select to authenticated
   using (estado = 'publicado' or es_admin() or es_entrevistador_de_formulario(id));
 create policy form_admin   on formularios_reclutamiento for all to authenticated
   using (es_admin()) with check (es_admin());
@@ -1008,8 +1011,11 @@ create policy avi_ver       on avisos_pendientes for select to authenticated usi
 -- Permisos de tablas para la API de datos de Supabase (mínimo privilegio; siempre filtrados por RLS).
 revoke truncate on all tables in schema public from anon, authenticated;
 
-grant usage on schema public to anon, authenticated;
+grant usage on schema public to anon, authenticated, service_role;
 grant usage, select on all sequences in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
 
 grant select on formularios_reclutamiento to anon;
 grant insert on postulaciones to anon;

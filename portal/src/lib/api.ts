@@ -17,6 +17,7 @@ export interface Api {
   cerrarSesion(): Promise<void>
   recuperarClave(correo: string): Promise<void>
   cambiarClave(nueva: string): Promise<void>
+  enviarBienvenidaPrimerAcceso(): Promise<void>
 
   miFicha(): Promise<FichaCompleta>
   completarPrimerIngreso(datos: DatosPrimerIngreso): Promise<void>
