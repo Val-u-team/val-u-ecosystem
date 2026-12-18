@@ -28,7 +28,14 @@ export function AuthProvider({ api, children }: { api: Api; children: ReactNode 
     }
   }, [api])
 
-  useEffect(() => { void refrescar() }, [refrescar])
+  useEffect(() => {
+    void refrescar()
+    if (!api.onCambioSesion) return
+    return api.onCambioSesion((ev) => {
+      if (ev === 'signed_out') setUsuario(null)
+      else void refrescar()
+    })
+  }, [api, refrescar])
 
   const valor = useMemo<Contexto>(() => ({
     api, usuario, cargando, refrescar,

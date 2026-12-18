@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 
 // Destino del enlace de invitación y de recuperación de contraseña.
 export default function NuevaClave() {
-  const { api, refrescar } = useAuth()
+  const { api, usuario, refrescar } = useAuth()
   const navegar = useNavigate()
   const [clave, setClave] = useState('')
   const [repetida, setRepetida] = useState('')
@@ -37,7 +37,12 @@ export default function NuevaClave() {
       </section>
       <section className="acceso-formulario">
         <form className="tarjeta" onSubmit={enviar}>
-          <h2>Crea tu contraseña</h2>
+          <h2>{usuario?.debeCambiarClave ? 'Cambia tu contraseña inicial' : 'Crea tu contraseña'}</h2>
+          {usuario?.debeCambiarClave && (
+            <p className="nota-amarilla">
+              Es tu primer acceso. Por seguridad, reemplaza tu contraseña temporal por una nueva (mínimo 10 caracteres) antes de continuar.
+            </p>
+          )}
           <div className="campo">
             <label htmlFor="nueva">Nueva contraseña</label>
             <input id="nueva" type="password" autoComplete="new-password" required value={clave}

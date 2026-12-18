@@ -193,7 +193,8 @@ function nuevoEmpleado(
     correoPersonal: completo ? `${nombres.toLowerCase()}@correo.demo` : '',
     correoCorporativo: `${nombres.toLowerCase()}.${apellidos.toLowerCase()}@demo.test`,
     telefono: completo ? `+58 412 000 ${1000 + n}` : '', pais: completo ? pais : '',
-    ciudad: completo ? ciudad : '', cargo, perfilCompleto: completo, supervisorId: '',
+    ciudad: completo ? ciudad : '', cargo, departamento: '', perfilCompleto: completo,
+    debeCambiarClave: false, supervisorId: '',
   }
 }
 
@@ -364,7 +365,12 @@ export function crearDemoApi(): Api {
 
     async cerrarSesion() { sessionStorage.removeItem(CLAVE_SESION) },
     async recuperarClave() { await pausa() },
-    async cambiarClave() { await pausa() },
+    async cambiarClave() {
+      await pausa()
+      const e = leer()
+      const r = e.registros.find((x) => x.empleado.id === sessionStorage.getItem(CLAVE_SESION))
+      if (r) { r.empleado.debeCambiarClave = false; guardar(e) }
+    },
 
     async miFicha() {
       await pausa()
@@ -862,6 +868,22 @@ export function crearDemoApi(): Api {
       guardar(e)
     },
 
+    async asignarResponsableDepartamento(departamento, supervisorId) {
+      const e = leer()
+      exigirAdmin(e)
+      const dep = departamento.trim()
+      if (!dep) throw new Error('Indica un departamento válido')
+      let n = 0
+      for (const r of e.registros) {
+        if (r.empleado.activo && r.empleado.departamento === dep && r.empleado.id !== supervisorId) {
+          r.empleado.supervisorId = supervisorId
+          n += 1
+        }
+      }
+      guardar(e)
+      return n
+    },
+
     async cambiarActivo(id, activo) {
       const e = leer()
       exigirAdmin(e)
@@ -903,7 +925,7 @@ export function crearDemoApi(): Api {
           id: crypto.randomUUID(), rol: d.rol, activo: true, nombres: d.nombres,
           apellidos: d.apellidos, ci: '', rif: '', fechaNacimiento: '', fechaIngreso: d.fechaIngreso,
           correoPersonal: '', correoCorporativo: correo, telefono: '', pais: '', ciudad: '',
-          cargo: d.cargo, perfilCompleto: false, supervisorId: d.supervisorId ?? '',
+          cargo: d.cargo, departamento: '', perfilCompleto: false, debeCambiarClave: false, supervisorId: d.supervisorId ?? '',
         },
         financieros: { ...FINANCIEROS_VACIOS },
         preferencias: { ...PREFERENCIAS_VACIAS },

@@ -52,6 +52,11 @@ export default function Layout() {
           Modo demostración: datos ficticios guardados solo en este navegador.
         </div>
       )}
+      {api.modo === 'supabase' && import.meta.env.VITE_ENTORNO_PRUEBAS === '1' && (
+        <div className="aviso-demo">
+          Entorno de pruebas (Staging): conectado a base de datos de pruebas, no a producción.
+        </div>
+      )}
       <header className="barra">
         <div className="barra-interior">
           <img src="/logo-blanco.webp" alt="Val-u" />

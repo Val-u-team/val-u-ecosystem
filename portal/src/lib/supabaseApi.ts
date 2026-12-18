@@ -243,6 +243,15 @@ export function crearSupabaseApi(): Api {
       return e && e.activo ? e : null
     },
 
+    onCambioSesion(cb) {
+      const { data } = sb.auth.onAuthStateChange((evento) => {
+        if (evento === 'PASSWORD_RECOVERY') cb('recovery')
+        else if (evento === 'SIGNED_IN') cb('signed_in')
+        else if (evento === 'SIGNED_OUT') cb('signed_out')
+      })
+      return () => data.subscription.unsubscribe()
+    },
+
     async iniciarSesion(correo, clave) {
       const { data, error } = await sb.auth.signInWithPassword({ email: correo.trim(), password: clave })
       if (error || !data.user) throw new Error('Correo o contraseña incorrectos')
@@ -266,6 +275,8 @@ export function crearSupabaseApi(): Api {
     async cambiarClave(nueva) {
       const { error } = await sb.auth.updateUser({ password: nueva })
       fallo(error)
+      const { error: errFlag } = await sb.rpc('marcar_clave_cambiada')
+      fallo(errFlag)
     },
 
     async miFicha() { return fichaDe(await miId()) },
@@ -632,12 +643,22 @@ export function crearSupabaseApi(): Api {
     async editarEmpleado(id, cambios: CambiosEmpleado) {
       const fila = snake(cambios)
       if ('supervisor_id' in fila && !fila.supervisor_id) fila.supervisor_id = null
+      if ('departamento' in fila && typeof fila.departamento === 'string') fila.departamento = fila.departamento.trim() || null
       const { error } = await sb.from('empleados').update(fila).eq('id', id)
       fallo(error)
       await sb.from('auditoria').insert({
         usuario_id: await miId(), accion: 'empleado_editado', tabla: 'empleados',
         registro_id: id, detalle: cambios,
       })
+    },
+
+    async asignarResponsableDepartamento(departamento, supervisorId) {
+      const { data, error } = await sb.rpc('asignar_responsable_departamento', {
+        p_departamento: departamento.trim(),
+        p_supervisor_id: supervisorId || null,
+      })
+      fallo(error)
+      return Number(data ?? 0)
     },
 
     async cambiarActivo(id, activo) {

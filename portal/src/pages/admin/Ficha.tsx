@@ -66,8 +66,8 @@ export default function Ficha() {
     ev.preventDefault()
     void ejecutar(() => api.editarEmpleado(e.id, {
       nombres: datos.nombres, apellidos: datos.apellidos, cargo: datos.cargo,
-      fechaIngreso: datos.fechaIngreso, pais: datos.pais, ciudad: datos.ciudad,
-      telefono: datos.telefono, rol: datos.rol, supervisorId: datos.supervisorId,
+      departamento: datos.departamento, fechaIngreso: datos.fechaIngreso, pais: datos.pais,
+      ciudad: datos.ciudad, telefono: datos.telefono, rol: datos.rol, supervisorId: datos.supervisorId,
     }), 'Datos guardados.')
   }
 
@@ -139,6 +139,8 @@ export default function Ficha() {
             <input id="a" required value={datos.apellidos} onChange={(ev) => poner('apellidos', ev.target.value)} /></div>
           <div className="campo"><label htmlFor="c">Cargo</label>
             <input id="c" required value={datos.cargo} onChange={(ev) => poner('cargo', ev.target.value)} /></div>
+          <div className="campo"><label htmlFor="dep">Departamento</label>
+            <input id="dep" placeholder="Ej.: Producto y UX, Data / Tech, Profesores…" value={datos.departamento} onChange={(ev) => poner('departamento', ev.target.value)} /></div>
           <div className="campo"><label htmlFor="fi">Fecha de ingreso</label>
             <input id="fi" type="date" required value={datos.fechaIngreso} onChange={(ev) => poner('fechaIngreso', ev.target.value)} /></div>
           <div className="campo"><label htmlFor="t">Teléfono</label>

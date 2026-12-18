@@ -24,7 +24,9 @@ create table empleados (
   pais               text,
   ciudad             text,
   cargo              text not null,
+  departamento       text,
   perfil_completo    boolean not null default false,
+  debe_cambiar_clave boolean not null default false,
   supervisor_id      uuid references empleados(id),        -- quien aprueba sus vacaciones
   creado_en          timestamptz not null default now()
 );
@@ -760,6 +762,43 @@ begin
   values (auth.uid(), 'perfil_completado', 'empleados', auth.uid());
 end $$;
 
+-- Tras cambiar la contraseña temporal (o al recuperarla), libera el bloqueo de primer acceso.
+create function marcar_clave_cambiada() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update empleados
+     set debe_cambiar_clave = false
+   where id = auth.uid() and activo;
+  if not found then
+    raise exception 'Tu acceso está desactivado';
+  end if;
+  insert into auditoria (usuario_id, accion, tabla, registro_id)
+  values (auth.uid(), 'clave_cambiada', 'empleados', auth.uid());
+end $$;
+
+-- Permite a las administradoras (Cindy / Dubraska) reasignar en un clic al responsable de un departamento.
+create function asignar_responsable_departamento(p_departamento text, p_supervisor_id uuid) returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  actualizados integer;
+begin
+  if not es_admin() then raise exception 'Solo administradores'; end if;
+  if coalesce(trim(p_departamento), '') = '' then raise exception 'Indica un departamento válido'; end if;
+  if p_supervisor_id is not null and not exists (select 1 from empleados where id = p_supervisor_id and activo) then
+    raise exception 'El responsable elegido no está activo';
+  end if;
+  update empleados
+     set supervisor_id = p_supervisor_id
+   where activo
+     and departamento = trim(p_departamento)
+     and (p_supervisor_id is null or id <> p_supervisor_id);
+  get diagnostics actualizados = row_count;
+  insert into auditoria (usuario_id, accion, tabla, detalle)
+  values (auth.uid(), 'departamento_responsable_actualizado', 'empleados',
+          jsonb_build_object('departamento', trim(p_departamento), 'supervisor_id', p_supervisor_id, 'actualizados', actualizados));
+  return actualizados;
+end $$;
+
 -- Si editan preferencias ya respondidas, se encola un aviso para el admin.
 create function avisar_edicion_preferencias() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -902,8 +941,50 @@ create policy pagos_admin   on pagos for all
   using (es_admin()) with check (es_admin());
 
 -- Auditoría y avisos: solo lectura para admin (se escriben desde funciones).
-create policy aud_ver  on auditoria         for select using (es_admin());
-create policy avi_ver  on avisos_pendientes for select using (es_admin());
+create policy aud_ver  on auditoria         for select to authenticated using (es_admin());
+create policy avi_ver  on avisos_pendientes for select to authenticated using (es_admin());
+
+-- Endurecimiento de privilegios: el rol anónimo (anon) nunca debe poder invocar funciones RPC
+-- internas; solo necesita formulario_publicado() para la política de envío de postulaciones.
+revoke execute on function
+  es_admin(),
+  es_supervisor_de(uuid),
+  mi_equipo(),
+  cancelar_vacaciones(uuid),
+  resolver_vacaciones(uuid, boolean, text, date, date, integer),
+  responder_contraoferta_vacaciones(uuid, boolean),
+  es_entrevistador_de_postulacion(uuid),
+  es_entrevistador_de_formulario(uuid),
+  invitar_a_entrevista(uuid),
+  guardar_evaluacion_postulacion(uuid, text, jsonb, jsonb, boolean, text, boolean),
+  registrar_correo_reclutamiento(uuid, text, text),
+  preparar_pagos_mes(date),
+  avisar_pago(uuid),
+  completar_perfil(text, text, date, text, text, text, text),
+  marcar_clave_cambiada(),
+  asignar_responsable_departamento(text, uuid),
+  resolver_solicitud(uuid, boolean, text)
+from public, anon;
+
+grant execute on function
+  es_admin(),
+  es_supervisor_de(uuid),
+  mi_equipo(),
+  cancelar_vacaciones(uuid),
+  resolver_vacaciones(uuid, boolean, text, date, date, integer),
+  responder_contraoferta_vacaciones(uuid, boolean),
+  es_entrevistador_de_postulacion(uuid),
+  es_entrevistador_de_formulario(uuid),
+  invitar_a_entrevista(uuid),
+  guardar_evaluacion_postulacion(uuid, text, jsonb, jsonb, boolean, text, boolean),
+  registrar_correo_reclutamiento(uuid, text, text),
+  preparar_pagos_mes(date),
+  avisar_pago(uuid),
+  completar_perfil(text, text, date, text, text, text, text),
+  marcar_clave_cambiada(),
+  asignar_responsable_departamento(text, uuid),
+  resolver_solicitud(uuid, boolean, text)
+to authenticated;
 
 -- Almacenamiento de pagos: bucket privado "pagos" (public = false), 5 MB por archivo y solo
 -- application/pdf, image/jpeg, image/png, image/webp. Ruta: {empleado_id}/{AAAA-MM}/{tipo}-{marca}.{ext}.

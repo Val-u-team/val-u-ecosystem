@@ -17,7 +17,9 @@ export interface Empleado {
   pais: string
   ciudad: string
   cargo: string
+  departamento: string
   perfilCompleto: boolean
+  debeCambiarClave: boolean
   supervisorId: string
 }
 

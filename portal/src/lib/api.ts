@@ -6,12 +6,13 @@ import type {
 } from '../types'
 
 export type CambiosEmpleado = Partial<
-  Pick<Empleado, 'nombres' | 'apellidos' | 'cargo' | 'fechaIngreso' | 'pais' | 'ciudad' | 'telefono' | 'rol' | 'supervisorId'>
+  Pick<Empleado, 'nombres' | 'apellidos' | 'cargo' | 'departamento' | 'fechaIngreso' | 'pais' | 'ciudad' | 'telefono' | 'rol' | 'supervisorId'>
 >
 
 export interface Api {
   modo: 'demo' | 'supabase'
   sesion(): Promise<Empleado | null>
+  onCambioSesion?(cb: (evento: 'recovery' | 'signed_in' | 'signed_out') => void): () => void
   iniciarSesion(correo: string, clave: string): Promise<Empleado>
   cerrarSesion(): Promise<void>
   recuperarClave(correo: string): Promise<void>
@@ -72,6 +73,7 @@ export interface Api {
   ficha(id: string): Promise<FichaAdmin>
   guardarCompensacion(id: string, c: Compensacion): Promise<void>
   editarEmpleado(id: string, cambios: CambiosEmpleado): Promise<void>
+  asignarResponsableDepartamento(departamento: string, supervisorId: string): Promise<number>
   cambiarActivo(id: string, activo: boolean): Promise<void>
   solicitudesPendientes(): Promise<Solicitud[]>
   resolverSolicitud(id: string, aprobar: boolean, motivo: string): Promise<void>

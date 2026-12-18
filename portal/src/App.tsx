@@ -29,6 +29,7 @@ const Dashboard = lazy(() => import('./pages/admin/Dashboard'))
 function Protegida({ children, soloAdmin = false }: { children: ReactNode; soloAdmin?: boolean }) {
   const { usuario } = useAuth()
   if (!usuario) return <Navigate to="/entrar" replace />
+  if (usuario.debeCambiarClave) return <Navigate to="/nueva-clave" replace />
   if (!usuario.perfilCompleto) return <Navigate to="/primer-ingreso" replace />
   if (soloAdmin && usuario.rol !== 'admin') return <Navigate to="/perfil" replace />
   return <>{children}</>
@@ -37,6 +38,7 @@ function Protegida({ children, soloAdmin = false }: { children: ReactNode; soloA
 function Inicio() {
   const { usuario } = useAuth()
   if (!usuario) return <Navigate to="/entrar" replace />
+  if (usuario.debeCambiarClave) return <Navigate to="/nueva-clave" replace />
   if (!usuario.perfilCompleto) return <Navigate to="/primer-ingreso" replace />
   return <Navigate to={usuario.rol === 'admin' ? '/directorio' : '/perfil'} replace />
 }
@@ -56,7 +58,8 @@ export default function App() {
           <Route path="/nueva-clave" element={usuario ? <NuevaClave /> : <Navigate to="/entrar" replace />} />
           <Route path="/primer-ingreso" element={
             !usuario ? <Navigate to="/entrar" replace />
-              : usuario.perfilCompleto ? <Navigate to="/" replace /> : <PrimerIngreso />
+              : usuario.debeCambiarClave ? <Navigate to="/nueva-clave" replace />
+                : usuario.perfilCompleto ? <Navigate to="/" replace /> : <PrimerIngreso />
           } />
           <Route element={<Protegida><Layout /></Protegida>}>
             <Route path="/perfil" element={<MiPerfil />} />
