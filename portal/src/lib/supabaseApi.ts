@@ -320,6 +320,16 @@ export function crearSupabaseApi(): Api {
       await subirDocumento(await miId(), 'foto_perfil', archivo)
     },
 
+    async confirmarDatosBancariosIniciales(f) {
+      const { error } = await sb.rpc('confirmar_datos_bancarios_iniciales', {
+        p_cuenta_banco: f.cuentaBanco,
+        p_cuenta_numero: f.cuentaNumero,
+        p_cuenta_tipo: f.cuentaTipo,
+        p_otro_metodo_pago: f.otroMetodoPago,
+      })
+      fallo(error)
+    },
+
     async guardarPreferencias(p) {
       const id = await miId()
       const { error } = await sb.from('preferencias').upsert({ empleado_id: id, ...snake(p) })

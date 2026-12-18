@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { InsigniaEstrellas, SelectorEstrellas } from './Estrellas'
+import { IconoLapiz } from './Iconos'
 import {
   ETIQUETA_FASE, bloquesRubrica, calcularPromedioBloques, calcularPromedioGlobal,
   esVisible, formatoEstrellas, textoDeRespuesta,
@@ -8,6 +9,29 @@ import {
 import type {
   BorradorEvaluacion, EvaluacionEntrevista, FaseEntrevista, FormularioReclutamiento, Postulacion,
 } from '../types'
+
+const PREFIJO_PREGUNTA = '__pregunta__'
+const clavePreguntaEditada = (id: string) => `${PREFIJO_PREGUNTA}${id}`
+
+function extraerPreguntasEditadas(respuestas?: Record<string, string>): Record<string, string> {
+  const resultado: Record<string, string> = {}
+  if (!respuestas) return resultado
+  for (const [k, v] of Object.entries(respuestas)) {
+    if (k.startsWith(PREFIJO_PREGUNTA) && v.trim()) {
+      resultado[k.slice(PREFIJO_PREGUNTA.length)] = v.trim()
+    }
+  }
+  return resultado
+}
+
+function extraerSoloRespuestas(respuestas?: Record<string, string>): Record<string, string> {
+  const resultado: Record<string, string> = {}
+  if (!respuestas) return resultado
+  for (const [k, v] of Object.entries(respuestas)) {
+    if (!k.startsWith(PREFIJO_PREGUNTA)) resultado[k] = v
+  }
+  return resultado
+}
 
 type FormularioResumen = Pick<
   FormularioReclutamiento,
@@ -59,12 +83,15 @@ function ResumenEvaluacionPrevia({
         <details style={{ marginTop: 6 }}>
           <summary className="enlace-detalles">Ver respuestas anotadas ({respondidas.length})</summary>
           <div style={{ marginTop: 8 }}>
-            {respondidas.map((q) => (
-              <div className="dato" key={q.id} style={{ marginBottom: 8 }}>
-                <div className="etiqueta">{q.texto}</div>
-                <div className="valor" style={{ fontSize: '0.92rem' }}>{ev.respuestas[q.id]}</div>
-              </div>
-            ))}
+            {respondidas.map((q) => {
+              const textoPregunta = (ev.respuestas[clavePreguntaEditada(q.id)] ?? '').trim() || q.texto
+              return (
+                <div className="dato" key={q.id} style={{ marginBottom: 8 }}>
+                  <div className="etiqueta">{textoPregunta}</div>
+                  <div className="valor" style={{ fontSize: '0.92rem' }}>{ev.respuestas[q.id]}</div>
+                </div>
+              )
+            })}
           </div>
         </details>
       )}
@@ -79,7 +106,12 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
     [fase, formulario.tipo, formulario.preguntasTecnicas],
   )
 
-  const [respuestas, setRespuestas] = useState<Record<string, string>>(() => ({ ...(previa?.respuestas ?? {}) }))
+  const [respuestas, setRespuestas] = useState<Record<string, string>>(() => extraerSoloRespuestas(previa?.respuestas))
+  const [preguntasEditadas, setPreguntasEditadas] = useState<Record<string, string>>(
+    () => extraerPreguntasEditadas(previa?.respuestas),
+  )
+  const [editandoPreguntaId, setEditandoPreguntaId] = useState<string | null>(null)
+  const [borradorPregunta, setBorradorPregunta] = useState('')
   const [puntajes, setPuntajes] = useState<Record<string, number>>(() => ({ ...(previa?.puntajes ?? {}) }))
   const [avanza, setAvanza] = useState<boolean | null>(() => (previa ? previa.avanza : null))
   const [comentarios, setComentarios] = useState(() => previa?.comentarios ?? '')
@@ -111,6 +143,36 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
       ? 'Avanza a Fase 3 (CEO)'
       : 'Avanza a Fase 4 (Oferta laboral)'
 
+  const iniciarEdicionPregunta = (id: string, textoActual: string) => {
+    setEditandoPreguntaId(id)
+    setBorradorPregunta(textoActual)
+  }
+
+  const confirmarEdicionPregunta = (id: string, textoOriginal: string) => {
+    const limpio = borradorPregunta.trim()
+    setPreguntasEditadas((prev) => {
+      const siguiente = { ...prev }
+      if (!limpio || limpio === textoOriginal.trim()) {
+        delete siguiente[id]
+      } else {
+        siguiente[id] = limpio
+      }
+      return siguiente
+    })
+    setEditandoPreguntaId(null)
+    setBorradorPregunta('')
+  }
+
+  const restaurarPregunta = (id: string) => {
+    setPreguntasEditadas((prev) => {
+      const siguiente = { ...prev }
+      delete siguiente[id]
+      return siguiente
+    })
+    setEditandoPreguntaId(null)
+    setBorradorPregunta('')
+  }
+
   const enviar = async (ev: FormEvent) => {
     ev.preventDefault()
     setError('')
@@ -119,9 +181,23 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
       setError(`Asigna estrellas (1 a 5) en todos los bloques. Falta: ${faltantes.map((b) => b.titulo).join(', ')}.`)
       return
     }
+
+    const editadasFinales: Record<string, string> = { ...preguntasEditadas }
+    if (editandoPreguntaId) {
+      const original = bloques.flatMap((b) => b.preguntas).find((q) => q.id === editandoPreguntaId)?.texto ?? ''
+      const limpio = borradorPregunta.trim()
+      if (!limpio || limpio === original.trim()) delete editadasFinales[editandoPreguntaId]
+      else editadasFinales[editandoPreguntaId] = limpio
+    }
+
+    const respuestasCombinadas: Record<string, string> = { ...respuestas }
+    for (const [id, texto] of Object.entries(editadasFinales)) {
+      respuestasCombinadas[clavePreguntaEditada(id)] = texto
+    }
+
     setGuardando(true)
     try {
-      await onGuardar({ fase, respuestas, puntajes, avanza, comentarios, avanzarEstado: true })
+      await onGuardar({ fase, respuestas: respuestasCombinadas, puntajes, avanza, comentarios, avanzarEstado: true })
       onCerrar()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la evaluación')
@@ -191,6 +267,10 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
           </div>
         )}
 
+        <p className="ayuda" style={{ marginBottom: 10 }}>
+          Puedes adaptar cualquier pregunta haciendo <strong>doble clic</strong> sobre su texto o pulsando el ícono del lápiz.
+        </p>
+
         {/* Bloques de la rúbrica según el Manual */}
         {bloques.map((bloque) => (
           <div className="bloque-rubrica" key={bloque.id}>
@@ -206,20 +286,92 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
               />
             </div>
             {bloque.aviso && <p className="nota-amarilla" style={{ margin: '8px 0 10px' }}>{bloque.aviso}</p>}
-            {bloque.preguntas.map((q) => (
-              <div className="campo" key={q.id} style={{ marginBottom: 10 }}>
-                <label htmlFor={`rub-${q.id}`}>{q.texto}</label>
-                {q.ayuda && <div className="ayuda" style={{ marginBottom: 4 }}>{q.ayuda}</div>}
-                <textarea
-                  id={`rub-${q.id}`}
-                  rows={2}
-                  style={{ minHeight: 54 }}
-                  placeholder="Anota aquí la respuesta del candidato…"
-                  value={respuestas[q.id] ?? ''}
-                  onChange={(e) => setRespuestas((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                />
-              </div>
-            ))}
+            {bloque.preguntas.map((q) => {
+              const textoEditado = preguntasEditadas[q.id]
+              const textoActual = textoEditado ?? q.texto
+              const estaEditando = editandoPreguntaId === q.id
+
+              return (
+                <div className="campo" key={q.id} style={{ marginBottom: 10 }}>
+                  {estaEditando ? (
+                    <div className="editor-pregunta-linea">
+                      <input
+                        type="text"
+                        autoFocus
+                        aria-label="Editar texto de la pregunta"
+                        value={borradorPregunta}
+                        onChange={(e) => setBorradorPregunta(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            confirmarEdicionPregunta(q.id, q.texto)
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault()
+                            setEditandoPreguntaId(null)
+                            setBorradorPregunta('')
+                          }
+                        }}
+                      />
+                      <div className="acciones" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="chico"
+                          onClick={() => confirmarEdicionPregunta(q.id, q.texto)}
+                        >
+                          Aplicar
+                        </button>
+                        <button
+                          type="button"
+                          className="secundario chico"
+                          onClick={() => { setEditandoPreguntaId(null); setBorradorPregunta('') }}
+                        >
+                          Cancelar
+                        </button>
+                        {textoEditado && (
+                          <button
+                            type="button"
+                            className="enlace pequeno"
+                            onClick={() => restaurarPregunta(q.id)}
+                          >
+                            Restaurar original
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pregunta-rubrica-cabecera">
+                      <label
+                        htmlFor={`rub-${q.id}`}
+                        className="pregunta-rubrica-texto"
+                        title="Doble clic para editar esta pregunta"
+                        onDoubleClick={() => iniciarEdicionPregunta(q.id, textoActual)}
+                      >
+                        {textoActual}
+                        {textoEditado && <span className="pregunta-editada-marca">(editada)</span>}
+                      </label>
+                      <button
+                        type="button"
+                        className="boton-icono boton-editar-pregunta"
+                        title="Editar pregunta"
+                        aria-label={`Editar pregunta: ${textoActual}`}
+                        onClick={() => iniciarEdicionPregunta(q.id, textoActual)}
+                      >
+                        <IconoLapiz />
+                      </button>
+                    </div>
+                  )}
+                  {q.ayuda && <div className="ayuda" style={{ marginBottom: 4 }}>{q.ayuda}</div>}
+                  <textarea
+                    id={`rub-${q.id}`}
+                    rows={2}
+                    style={{ minHeight: 54 }}
+                    placeholder="Anota aquí la respuesta del candidato…"
+                    value={respuestas[q.id] ?? ''}
+                    onChange={(e) => setRespuestas((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                  />
+                </div>
+              )
+            })}
           </div>
         ))}
 

@@ -408,6 +408,33 @@ export function crearDemoApi(): Api {
       await guardarArchivo(usuarioId(), 'foto', archivo)
     },
 
+    async confirmarDatosBancariosIniciales(f) {
+      const e = leer()
+      const r = buscar(e, usuarioId())
+      if (r.preferencias.completada) {
+        throw new Error('Tu encuesta inicial ya fue completada; usa una solicitud de cambio para editar tus datos bancarios')
+      }
+      const banco = f.cuentaBanco.trim()
+      const numero = f.cuentaNumero.replace(/\D/g, '')
+      const tipo = f.cuentaTipo.trim()
+      const otro = f.otroMetodoPago.trim()
+      if (banco || numero) {
+        if (!banco || numero.length < 20) {
+          throw new Error('Indica el banco y un número de cuenta de al menos 20 dígitos.')
+        }
+      } else if (!otro) {
+        throw new Error('Indica tu cuenta bancaria principal (banco y mínimo 20 dígitos) o un método de pago alternativo.')
+      }
+      r.financieros = {
+        ...r.financieros,
+        cuentaBanco: banco,
+        cuentaNumero: numero,
+        cuentaTipo: tipo,
+        otroMetodoPago: otro,
+      }
+      guardar(e)
+    },
+
     async guardarPreferencias(p) {
       const e = leer()
       const r = buscar(e, usuarioId())

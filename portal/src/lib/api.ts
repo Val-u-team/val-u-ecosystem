@@ -1,7 +1,7 @@
 import type {
   BorradorEvaluacion, BorradorFormulario, BorradorPago, Compensacion, DatosParaPagar, Pago, DatosAlta,
   DatosPrimerIngreso, Empleado, EntrevistaAsignada, EstadoFormulario, EstadoPostulacion, FichaAdmin,
-  FichaCompleta, FormularioReclutamiento, MiembroEquipo, Postulacion, Preferencias, Respuestas,
+  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, Postulacion, Preferencias, Respuestas,
   Solicitud, SolicitudVacaciones, TipoCorreoReclutamiento,
 } from '../types'
 
@@ -23,6 +23,7 @@ export interface Api {
   actualizarCedula(archivo: File): Promise<void>
   actualizarRif(archivo: File): Promise<void>
   actualizarFotoPerfil(archivo: File): Promise<void>
+  confirmarDatosBancariosIniciales(f: Pick<Financieros, 'cuentaBanco' | 'cuentaNumero' | 'cuentaTipo' | 'otroMetodoPago'>): Promise<void>
   guardarPreferencias(p: Preferencias): Promise<void>
   crearSolicitud(campo: string, valorNuevo: string): Promise<void>
   misSolicitudes(): Promise<Solicitud[]>
