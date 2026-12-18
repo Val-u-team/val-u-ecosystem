@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { copiarCorreoConDiseno } from '../lib/plantillaCorreo'
 import {
   MODALIDADES, etiquetaDe, mensajeInvitacion, mensajeInvitacionCeo, mensajeInvitacionTecnica,
   mensajePropuestaLaboral, mensajeRechazo, mensajeReunionOferta,
@@ -10,7 +11,9 @@ interface Props {
   formulario: FormularioReclutamiento
   tipoInicial: TipoCorreoReclutamiento
   nombreCeo?: string
+  modoDemo?: boolean
   onCerrar: () => void
+  onEnviar: (tipo: TipoCorreoReclutamiento, asunto: string, cuerpo: string, motivoDescarte?: string) => Promise<void>
   onRegistrar: (tipo: TipoCorreoReclutamiento, motivoDescarte?: string) => Promise<void>
 }
 
@@ -24,7 +27,7 @@ const OPCIONES: { valor: TipoCorreoReclutamiento; etiqueta: string }[] = [
 ]
 
 export default function ModalCorreosReclutamiento({
-  postulacion, formulario, tipoInicial, nombreCeo, onCerrar, onRegistrar,
+  postulacion, formulario, tipoInicial, nombreCeo, modoDemo = false, onCerrar, onEnviar, onRegistrar,
 }: Props) {
   const [tipo, setTipo] = useState<TipoCorreoReclutamiento>(tipoInicial)
   const [instruccionesTecnica, setInstruccionesTecnica] = useState('')
@@ -37,6 +40,8 @@ export default function ModalCorreosReclutamiento({
   const [pagoTexto, setPagoTexto] = useState(formulario.salarioReferencia || '')
   const [incluirRsu, setIncluirRsu] = useState(formulario.tipo !== 'honorarios')
   const [cantidadRsu, setCantidadRsu] = useState('10.000')
+  const [verVistaPrevia, setVerVistaPrevia] = useState(false)
+  const [enviando, setEnviando] = useState(false)
   const [registrando, setRegistrando] = useState(false)
   const [aviso, setAviso] = useState('')
   const [error, setError] = useState('')
@@ -68,6 +73,22 @@ export default function ModalCorreosReclutamiento({
     setTipo(nuevo); setAsuntoEditado(null); setCuerpoEditado(null); setAviso(''); setError('')
   }
 
+  const enviarAhora = async () => {
+    setError(''); setAviso(''); setEnviando(true)
+    try {
+      await onEnviar(tipo, asuntoFinal, cuerpoFinal, tipo === 'rechazo' ? feedbackRechazo : undefined)
+      setAviso(
+        modoDemo
+          ? 'Envío simulado en modo demostración y estado actualizado en el sistema.'
+          : 'Correo enviado con el logo de Val-u en la cabecera y estado actualizado.',
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo enviar el correo')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
   const registrar = async () => {
     setError(''); setAviso(''); setRegistrando(true)
     try {
@@ -83,15 +104,18 @@ export default function ModalCorreosReclutamiento({
   const copiar = async () => {
     setError(''); setAviso('')
     try {
-      await navigator.clipboard.writeText(`Asunto: ${asuntoFinal}\n\n${cuerpoFinal}`)
-      setAviso('Correo copiado al portapapeles.')
+      const modo = await copiarCorreoConDiseno(asuntoFinal, cuerpoFinal)
+      setAviso(
+        modo === 'html'
+          ? 'Correo copiado con el logo de Val-u centrado arriba. Pégalo directo (Ctrl+V) en Zoho Mail o Gmail.'
+          : 'Texto del correo copiado al portapapeles.',
+      )
     } catch {
       setError('No se pudo copiar automáticamente. Selecciona el texto y cópialo manualmente.')
     }
   }
 
-  const correoLimpio = postulacion.correo.trim().replace(/[?&#\s]/g, '')
-  const hrefMailto = `mailto:${encodeURIComponent(correoLimpio)}?subject=${encodeURIComponent(asuntoFinal)}&body=${encodeURIComponent(cuerpoFinal)}`
+  const ocupado = enviando || registrando
 
   return (
     <div className="fondo-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-correo">
@@ -170,21 +194,45 @@ export default function ModalCorreosReclutamiento({
           <input id="asunto-correo" value={asuntoFinal} onChange={(e) => setAsuntoEditado(e.target.value)} />
         </div>
         <div className="campo">
-          <label htmlFor="cuerpo-correo">Mensaje (puedes editarlo antes de enviar)</label>
-          <textarea id="cuerpo-correo" rows={10} value={cuerpoFinal} onChange={(e) => setCuerpoEditado(e.target.value)} />
+          <div className="cabecera-pagina" style={{ marginBottom: 4 }}>
+            <label htmlFor="cuerpo-correo" style={{ marginBottom: 0 }}>Mensaje (se envía con el logo de Val-u centrado arriba)</label>
+            <button type="button" className="enlace pequeno" onClick={() => setVerVistaPrevia((v) => !v)}>
+              {verVistaPrevia ? 'Ocultar vista previa' : 'Ver vista previa con logo'}
+            </button>
+          </div>
+          <textarea id="cuerpo-correo" rows={9} value={cuerpoFinal} onChange={(e) => setCuerpoEditado(e.target.value)} />
         </div>
+
+        {verVistaPrevia && (
+          <div className="vista-correo-valu" aria-label="Vista previa del correo con logo">
+            <div className="vista-correo-franja-azul" />
+            <div className="vista-correo-franja-amarilla" />
+            <div className="vista-correo-cuerpo">
+              <img src="/icono-192.png" alt="Val-u" width={72} height={72} className="vista-correo-logo" />
+              <h3>{asuntoFinal}</h3>
+              {cuerpoFinal.replace(/\r\n/g, '\n').trim().split(/\n{2,}/).map((p, i) => (
+                <p key={i} style={{ whiteSpace: 'pre-line', marginBottom: 10 }}>{p}</p>
+              ))}
+            </div>
+            <div className="vista-correo-pie">
+              <strong>Val-u</strong> · Directorio de Empleados
+            </div>
+          </div>
+        )}
 
         {error && <p className="error" role="alert">{error}</p>}
         {aviso && <p className="exito" role="status">{aviso}</p>}
 
         <div className="acciones">
-          <button type="button" className="acento" disabled={registrando} onClick={() => void registrar()}>
-            {registrando ? 'Registrando…' : 'Registrar envío en el sistema'}
+          <button type="button" disabled={ocupado} onClick={() => void enviarAhora()}>
+            {enviando ? 'Enviando correo…' : 'Enviar correo ahora'}
           </button>
-          <a className="boton" href={hrefMailto} onClick={() => { void registrar() }}>
-            Abrir en mi correo y registrar
-          </a>
-          <button type="button" className="secundario" onClick={() => void copiar()}>Copiar texto</button>
+          <button type="button" className="secundario" disabled={ocupado} onClick={() => void copiar()}>
+            Copiar con diseño (logo)
+          </button>
+          <button type="button" className="enlace pequeno" disabled={ocupado} onClick={() => void registrar()}>
+            {registrando ? 'Registrando…' : 'Solo registrar envío'}
+          </button>
         </div>
       </div>
     </div>

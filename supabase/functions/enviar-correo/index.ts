@@ -1,0 +1,323 @@
+// Envío de correos corporativos de Val-u (reclutamiento y avisos de pago) vía SMTP.
+// Solo lo puede ejecutar un administrador activo y el destinatario siempre se obtiene
+// desde la base de datos (nunca es un relay abierto).
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import nodemailer from 'npm:nodemailer@6'
+
+const cabeceras = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const responder = (cuerpo: unknown, estado = 200) =>
+  new Response(JSON.stringify(cuerpo), {
+    status: estado,
+    headers: { ...cabeceras, 'Content-Type': 'application/json' },
+  })
+
+const TIPOS_RECLUTAMIENTO = new Set([
+  'invitacion_th',
+  'invitacion_tecnica',
+  'invitacion_ceo',
+  'oferta_reunion',
+  'oferta_propuesta',
+  'rechazo',
+])
+
+const ORIGENES_PERMITIDOS = /^https:\/\/(directorio\.myval-u\.com|directorio-val-u(-pruebas)?\.adrian28morales\.workers\.dev)$/
+
+function resolverPortalUrl(req: Request): string {
+  const configurado = (Deno.env.get('PORTAL_URL') ?? '').trim().replace(/\/+$/, '')
+  if (configurado && configurado.startsWith('https://')) return configurado
+  const origen = (req.headers.get('origin') ?? '').trim().replace(/\/+$/, '')
+  if (ORIGENES_PERMITIDOS.test(origen)) return origen
+  return 'https://directorio-val-u-pruebas.adrian28morales.workers.dev'
+}
+
+function escaparHtml(texto: string): string {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function enlazarHttps(textoEscapado: string): string {
+  return textoEscapado.replace(
+    /https:\/\/[^\s<>"']+/g,
+    (url) => `<a href="${url}" target="_blank" style="color:#05539a;text-decoration:underline;word-break:break-all;">${url}</a>`,
+  )
+}
+
+function cuerpoAParrafosHtml(cuerpo: string): string {
+  const bloques = cuerpo.replace(/\r\n/g, '\n').trim().split(/\n{2,}/)
+  return bloques
+    .map((bloque) => {
+      const html = enlazarHttps(escaparHtml(bloque)).replace(/\n/g, '<br />')
+      return `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#14263a;">${html}</p>`
+    })
+    .join('\n')
+}
+
+function construirHtmlValu({
+  logoUrl,
+  titulo,
+  cuerpo,
+  boton,
+}: {
+  logoUrl: string
+  titulo: string
+  cuerpo: string
+  boton?: { texto: string; url: string }
+}): string {
+  const bloqueBoton = boton
+    ? `
+      <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:22px auto 22px auto;">
+        <tr>
+          <td align="center" style="border-radius:999px;background-color:#05539a;">
+            <a href="${escaparHtml(boton.url)}" target="_blank" style="display:inline-block;padding:13px 28px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px;">
+              ${escaparHtml(boton.texto)}
+            </a>
+          </td>
+        </tr>
+      </table>`
+    : ''
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+</head>
+<body style="margin:0;padding:0;background-color:#f3f6fa;font-family:'Segoe UI',Arial,sans-serif;color:#14263a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f3f6fa;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #d9e2ec;">
+          <tr>
+            <td style="background-color:#05539a;height:8px;font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="background-color:#fcc114;height:4px;font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:28px 24px 14px 24px;">
+              <img src="${escaparHtml(logoUrl)}" alt="Val-u" width="88" height="88" style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;" />
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:4px 32px 26px 32px;">
+              <h1 style="margin:0 0 18px 0;font-size:18px;line-height:1.3;color:#05539a;text-transform:uppercase;text-align:center;letter-spacing:0.4px;">
+                ${escaparHtml(titulo)}
+              </h1>
+              ${cuerpoAParrafosHtml(cuerpo)}
+              ${bloqueBoton}
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="background-color:#f8fbff;padding:16px 24px;border-top:1px solid #d9e2ec;font-size:12px;color:#52657a;">
+              <strong>Val-u</strong> · Directorio de Empleados
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`
+}
+
+function crearTransporteSmtp() {
+  const host = (Deno.env.get('SMTP_HOST') ?? 'smtp.zoho.com').trim()
+  const port = Number(Deno.env.get('SMTP_PORT') ?? '465') || 465
+  const user = (Deno.env.get('SMTP_USER') ?? '').trim()
+  const pass = (Deno.env.get('SMTP_PASS') ?? '').trim()
+  const fromName = (Deno.env.get('SMTP_FROM_NAME') ?? 'Val-u · Directorio de Empleados').trim()
+
+  if (!user || !pass) {
+    return null
+  }
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+  })
+  return { transporter, from: `"${fromName.replace(/"/g, '')}" <${user}>` }
+}
+
+function etiquetaPeriodo(periodoIso: string): string {
+  const partes = periodoIso.split('-')
+  if (partes.length < 2) return periodoIso
+  const meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ]
+  const m = Number(partes[1]) - 1
+  return m >= 0 && m < 12 ? `${meses[m]} ${partes[0]}` : periodoIso
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cabeceras })
+
+  const url = Deno.env.get('SUPABASE_URL')!
+  const llamante = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+  })
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+  const { data: usuario } = await llamante.auth.getUser()
+  if (!usuario.user) return responder({ error: 'No autenticado' }, 401)
+
+  const { data: quien } = await admin
+    .from('empleados')
+    .select('rol, activo, correo_corporativo')
+    .eq('id', usuario.user.id)
+    .maybeSingle()
+  if (!quien || quien.rol !== 'admin' || !quien.activo) {
+    return responder({ error: 'Solo administradores' }, 403)
+  }
+
+  const smtp = crearTransporteSmtp()
+  if (!smtp) {
+    return responder({
+      error: 'Falta configurar los secretos SMTP_USER y SMTP_PASS en Supabase Edge Functions para enviar correos automáticos.',
+    })
+  }
+
+  let body: Record<string, unknown>
+  try {
+    body = await req.json()
+  } catch {
+    return responder({ error: 'Solicitud inválida' }, 400)
+  }
+
+  const portalUrl = resolverPortalUrl(req)
+  const logoUrl = `${portalUrl}/icono-192.png`
+  const accion = String(body.accion ?? '')
+  const replyTo = typeof quien.correo_corporativo === 'string' && quien.correo_corporativo.includes('@')
+    ? quien.correo_corporativo.trim()
+    : undefined
+
+  if (accion === 'reclutamiento') {
+    const postulacionId = String(body.postulacionId ?? '').trim()
+    const tipo = String(body.tipo ?? '').trim()
+    const asunto = String(body.asunto ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200)
+    const cuerpo = String(body.cuerpo ?? '').trim().slice(0, 8000)
+    const motivoDescarte = typeof body.motivoDescarte === 'string' ? body.motivoDescarte.trim().slice(0, 1000) : null
+
+    if (!/^[0-9a-f-]{36}$/i.test(postulacionId) || !TIPOS_RECLUTAMIENTO.has(tipo)) {
+      return responder({ error: 'Datos de postulación no válidos' }, 400)
+    }
+    if (!asunto || !cuerpo) {
+      return responder({ error: 'Indica el asunto y el mensaje del correo' }, 400)
+    }
+
+    const { data: post } = await admin
+      .from('postulaciones')
+      .select('id, nombre, correo')
+      .eq('id', postulacionId)
+      .maybeSingle()
+    if (!post || !post.correo) {
+      return responder({ error: 'Postulación no encontrada o sin correo válido' }, 404)
+    }
+
+    const html = construirHtmlValu({
+      logoUrl,
+      titulo: asunto,
+      cuerpo,
+    })
+
+    try {
+      await smtp.transporter.sendMail({
+        from: smtp.from,
+        to: post.correo.trim(),
+        replyTo,
+        subject: asunto,
+        text: cuerpo,
+        html,
+      })
+    } catch (err) {
+      console.error('Error enviando correo SMTP (reclutamiento):', err)
+      return responder({
+        error: 'No se pudo enviar el correo por Zoho SMTP. Revisa tus credenciales SMTP o usa "Copiar con diseño".',
+      })
+    }
+
+    const { error: errReg } = await llamante.rpc('registrar_correo_reclutamiento', {
+      p_postulacion_id: postulacionId,
+      p_tipo: tipo,
+      p_motivo_descarte: motivoDescarte,
+    })
+    if (errReg) {
+      console.error('Correo enviado pero registrar_correo_reclutamiento falló:', errReg)
+      return responder({ ok: true, advertencia: 'Correo enviado, pero no se pudo actualizar el estado automáticamente.' })
+    }
+
+    return responder({ ok: true })
+  }
+
+  if (accion === 'aviso_pago') {
+    const pagoId = String(body.pagoId ?? '').trim()
+    if (!/^[0-9a-f-]{36}$/i.test(pagoId)) {
+      return responder({ error: 'Identificador de pago no válido' }, 400)
+    }
+
+    const { data: pago } = await admin
+      .from('pagos')
+      .select('id, empleado_id, periodo, estado')
+      .eq('id', pagoId)
+      .maybeSingle()
+    if (!pago) return responder({ error: 'Pago no encontrado' }, 404)
+    if (pago.estado !== 'pagado') {
+      return responder({ error: 'Solo se avisa de pagos ya marcados como pagados' }, 400)
+    }
+
+    const { data: emp } = await admin
+      .from('empleados')
+      .select('nombres, correo_corporativo')
+      .eq('id', pago.empleado_id)
+      .maybeSingle()
+    if (!emp || !emp.correo_corporativo) {
+      return responder({ error: 'Empleado sin correo corporativo registrado' }, 404)
+    }
+
+    const periodoTexto = etiquetaPeriodo(String(pago.periodo))
+    const asunto = `Tu pago de ${periodoTexto} ya está disponible — Val-u`
+    const cuerpo = [
+      `Hola ${emp.nombres},`,
+      `ya está registrado y disponible tu comprobante de pago correspondiente a ${periodoTexto} en el Directorio de Empleados de Val-u.`,
+      'Puedes consultar el detalle y descargar tus comprobantes en la sección Mis pagos.',
+    ].join('\n\n')
+
+    const html = construirHtmlValu({
+      logoUrl,
+      titulo: `Pago disponible · ${periodoTexto}`,
+      cuerpo,
+      boton: { texto: 'Ver mis pagos', url: `${portalUrl}/mis-pagos` },
+    })
+
+    try {
+      await smtp.transporter.sendMail({
+        from: smtp.from,
+        to: emp.correo_corporativo.trim(),
+        replyTo,
+        subject: asunto,
+        text: `${cuerpo}\n\n${portalUrl}/mis-pagos`,
+        html,
+      })
+    } catch (err) {
+      console.error('Error enviando correo SMTP (aviso_pago):', err)
+      return responder({ error: 'No se pudo enviar el aviso de pago por Zoho SMTP.' })
+    }
+
+    const { error: errAviso } = await llamante.rpc('avisar_pago', { p_id: pagoId })
+    if (errAviso) {
+      console.error('Correo de pago enviado pero avisar_pago falló:', errAviso)
+    }
+    return responder({ ok: true })
+  }
+
+  return responder({ error: 'Acción no reconocida' }, 400)
+})

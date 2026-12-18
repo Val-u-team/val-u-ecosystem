@@ -720,6 +720,10 @@ export function crearDemoApi(): Api {
       guardar(e)
     },
 
+    async enviarCorreoReclutamiento(postulacionId, tipo, _asunto, _cuerpo, motivoDescarte) {
+      await this.registrarCorreoReclutamiento(postulacionId, tipo, motivoDescarte)
+    },
+
     async registrarCorreoReclutamiento(postulacionId, tipo, motivoDescarte) {
       const e = leer()
       exigirAdmin(e)

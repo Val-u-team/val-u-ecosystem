@@ -519,6 +519,20 @@ export function crearSupabaseApi(): Api {
       fallo(error)
     },
 
+    async enviarCorreoReclutamiento(postulacionId, tipo, asunto, cuerpo, motivoDescarte) {
+      const { data, error } = await sb.functions.invoke('enviar-correo', {
+        body: {
+          accion: 'reclutamiento',
+          postulacionId,
+          tipo,
+          asunto,
+          cuerpo,
+          motivoDescarte: motivoDescarte ?? null,
+        },
+      })
+      if (error || data?.error) throw new Error(data?.error ?? error?.message ?? 'No se pudo enviar el correo')
+    },
+
     async registrarCorreoReclutamiento(postulacionId, tipo, motivoDescarte) {
       const { error } = await sb.rpc('registrar_correo_reclutamiento', {
         p_postulacion_id: postulacionId,
@@ -632,8 +646,18 @@ export function crearSupabaseApi(): Api {
     },
 
     async enviarAvisoPago(id) {
-      const { error } = await sb.rpc('avisar_pago', { p_id: id })
-      fallo(error)
+      const { data, error } = await sb.functions.invoke('enviar-correo', {
+        body: { accion: 'aviso_pago', pagoId: id },
+      })
+      if (error || data?.error) {
+        // Si aún no hay SMTP configurado en Edge Functions, registramos igualmente el aviso pendiente.
+        if (typeof data?.error === 'string' && data.error.includes('SMTP_USER')) {
+          const { error: errRpc } = await sb.rpc('avisar_pago', { p_id: id })
+          fallo(errRpc)
+          return
+        }
+        throw new Error(data?.error ?? error?.message ?? 'No se pudo enviar el aviso de pago')
+      }
     },
 
     async listarEmpleados() {

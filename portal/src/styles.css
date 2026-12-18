@@ -344,6 +344,19 @@ button.boton-editar-pregunta:hover:not(:disabled) { background: #e8f1fa; color: 
 .menu-acciones-panel button.texto-peligro:hover:not(:disabled) { background: #fbe3e1; }
 .checklist-onboarding { display: flex; flex-direction: column; gap: 8px; }
 .aviso-entrevistas { border-left: 5px solid var(--amarillo); background: #fffdf4; }
+.vista-correo-valu {
+  border: 1px solid var(--borde); border-radius: 12px; overflow: hidden;
+  background: #fff; margin-bottom: 14px; font-size: 0.9rem;
+}
+.vista-correo-franja-azul { background: var(--azul); height: 7px; }
+.vista-correo-franja-amarilla { background: var(--amarillo); height: 4px; }
+.vista-correo-cuerpo { padding: 20px 22px 14px; }
+.vista-correo-cuerpo h3 { text-align: center; margin-bottom: 14px; }
+.vista-correo-logo { display: block; margin: 0 auto 12px; }
+.vista-correo-pie {
+  background: #f8fbff; border-top: 1px solid var(--borde); text-align: center;
+  padding: 10px 16px; font-size: 0.78rem; color: var(--texto-suave);
+}
 a.boton.acento { background: var(--amarillo); color: var(--azul-oscuro); }
 a.boton.acento:hover { background: #e5ad00; }
 

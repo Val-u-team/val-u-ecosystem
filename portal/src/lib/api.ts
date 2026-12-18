@@ -54,6 +54,13 @@ export interface Api {
   invitarEntrevista(postulacionId: string): Promise<void>
   asignarEntrevistadores(postulacionId: string, tecnicoId: string, ceoId: string): Promise<void>
   guardarEvaluacion(postulacionId: string, evaluacion: BorradorEvaluacion): Promise<void>
+  enviarCorreoReclutamiento(
+    postulacionId: string,
+    tipo: TipoCorreoReclutamiento,
+    asunto: string,
+    cuerpo: string,
+    motivoDescarte?: string,
+  ): Promise<void>
   registrarCorreoReclutamiento(postulacionId: string, tipo: TipoCorreoReclutamiento, motivoDescarte?: string): Promise<void>
   actualizarOnboarding(postulacionId: string, checklist: Record<string, boolean>): Promise<void>
   // Entrevistas asignadas al usuario actual (Jefe Directo Fase 2 o CEO Fase 3).

@@ -151,6 +151,17 @@ export default function Postulaciones() {
     await cargar()
   }
 
+  const enviarCorreo = async (
+    tipo: TipoCorreoReclutamiento,
+    asunto: string,
+    cuerpo: string,
+    motivoDescarte?: string,
+  ) => {
+    if (!seleccionada) return
+    await api.enviarCorreoReclutamiento(seleccionada.id, tipo, asunto, cuerpo, motivoDescarte)
+    await cargar()
+  }
+
   const registrarCorreo = async (tipo: TipoCorreoReclutamiento, motivoDescarte?: string) => {
     if (!seleccionada) return
     await api.registrarCorreoReclutamiento(seleccionada.id, tipo, motivoDescarte)
@@ -508,7 +519,9 @@ export default function Postulaciones() {
           formulario={formulario}
           tipoInicial={modalCorreo}
           nombreCeo={nombrePorId(seleccionada.entrevistadorCeoId || formulario.ceoId) || 'Dubraska Villalonga'}
+          modoDemo={api.modo === 'demo'}
           onCerrar={() => setModalCorreo(null)}
+          onEnviar={enviarCorreo}
           onRegistrar={registrarCorreo}
         />
       )}
