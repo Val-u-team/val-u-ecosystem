@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useAuth } from '../auth'
 import { InsigniaEstrellas, SelectorEstrellas } from './Estrellas'
 import { IconoLapiz } from './Iconos'
 import {
@@ -7,10 +8,12 @@ import {
   esVisible, formatoEstrellas, textoDeRespuesta,
 } from '../lib/reclutamiento'
 import type {
-  BorradorEvaluacion, EvaluacionEntrevista, FaseEntrevista, FormularioReclutamiento, Postulacion,
+  BorradorEvaluacion, EvaluacionEntrevista, FaseEntrevista, FormularioReclutamiento,
+  PlantillaRubricaTecnica, Postulacion,
 } from '../types'
 
 const PREFIJO_PREGUNTA = '__pregunta__'
+const CLAVE_PLANTILLA_TECNICA = '__plantilla_tecnica__'
 const clavePreguntaEditada = (id: string) => `${PREFIJO_PREGUNTA}${id}`
 
 function extraerPreguntasEditadas(respuestas?: Record<string, string>): Record<string, string> {
@@ -28,9 +31,32 @@ function extraerSoloRespuestas(respuestas?: Record<string, string>): Record<stri
   const resultado: Record<string, string> = {}
   if (!respuestas) return resultado
   for (const [k, v] of Object.entries(respuestas)) {
-    if (!k.startsWith(PREFIJO_PREGUNTA)) resultado[k] = v
+    if (!k.startsWith(PREFIJO_PREGUNTA) && k !== CLAVE_PLANTILLA_TECNICA) resultado[k] = v
   }
   return resultado
+}
+
+function reconstruirPreguntasTecnicasGuardadas(
+  baseFormulario: string[],
+  respuestasPrevias?: Record<string, string>,
+): string[] {
+  if (!respuestasPrevias) return baseFormulario
+  const indices = new Set<number>()
+  for (const k of Object.keys(respuestasPrevias)) {
+    const m = k.match(/^(?:__pregunta__)?tec_(\d+)$/)
+    if (m) indices.add(Number(m[1]))
+  }
+  const maximoGuardado = indices.size > 0 ? Math.max(...indices) : 0
+  if (maximoGuardado === 0) return baseFormulario
+  const total = Math.max(baseFormulario.length, maximoGuardado)
+  const resultado: string[] = []
+  for (let i = 1; i <= total; i += 1) {
+    const guardada = (respuestasPrevias[clavePreguntaEditada(`tec_${i}`)] ?? '').trim()
+    const deForm = (baseFormulario[i - 1] ?? '').trim()
+    const texto = guardada || deForm
+    if (texto) resultado.push(texto)
+  }
+  return resultado.length > 0 ? resultado : baseFormulario
 }
 
 type FormularioResumen = Pick<
@@ -49,9 +75,13 @@ interface Props {
 function ResumenEvaluacionPrevia({
   ev, formulario,
 }: { ev: EvaluacionEntrevista; formulario: FormularioResumen }) {
-  const bloques = bloquesRubrica(ev.fase, formulario.tipo, formulario.preguntasTecnicas)
+  const tecnicasEfectivas = ev.fase === 'tecnica'
+    ? reconstruirPreguntasTecnicasGuardadas(formulario.preguntasTecnicas, ev.respuestas)
+    : formulario.preguntasTecnicas
+  const bloques = bloquesRubrica(ev.fase, formulario.tipo, tecnicasEfectivas)
   const preguntas = bloques.flatMap((b) => b.preguntas)
   const respondidas = preguntas.filter((q) => (ev.respuestas[q.id] ?? '').trim() !== '')
+  const plantillaUsada = (ev.respuestas[CLAVE_PLANTILLA_TECNICA] ?? '').trim()
 
   return (
     <div className="panel-previo">
@@ -63,6 +93,7 @@ function ResumenEvaluacionPrevia({
           </div>
         </div>
         <div className="acciones" style={{ gap: 6 }}>
+          {plantillaUsada && <span className="chip">Plantilla: {plantillaUsada}</span>}
           <InsigniaEstrellas promedio={ev.promedio} compacta />
           {ev.avanza === true && <span className="estado activo">Avanza</span>}
           {ev.avanza === false && <span className="estado baja">No avanza</span>}
@@ -100,10 +131,27 @@ function ResumenEvaluacionPrevia({
 }
 
 export default function ModalEntrevista({ postulacion, formulario, fase, onCerrar, onGuardar }: Props) {
+  const { api } = useAuth()
   const previa = postulacion.evaluaciones[fase]
+  const [plantillasTecnicas, setPlantillasTecnicas] = useState<PlantillaRubricaTecnica[]>([])
+  const [plantillaId, setPlantillaId] = useState('')
+  const [nombrePlantillaUsada, setNombrePlantillaUsada] = useState(
+    () => (previa?.respuestas?.[CLAVE_PLANTILLA_TECNICA] ?? '').trim(),
+  )
+  const [preguntasTecnicasActivas, setPreguntasTecnicasActivas] = useState<string[]>(() =>
+    fase === 'tecnica'
+      ? reconstruirPreguntasTecnicasGuardadas(formulario.preguntasTecnicas, previa?.respuestas)
+      : formulario.preguntasTecnicas,
+  )
+
+  useEffect(() => {
+    if (fase !== 'tecnica') return
+    api.listarPlantillasTecnicas().then(setPlantillasTecnicas).catch(() => setPlantillasTecnicas([]))
+  }, [api, fase])
+
   const bloques = useMemo(
-    () => bloquesRubrica(fase, formulario.tipo, formulario.preguntasTecnicas),
-    [fase, formulario.tipo, formulario.preguntasTecnicas],
+    () => bloquesRubrica(fase, formulario.tipo, preguntasTecnicasActivas),
+    [fase, formulario.tipo, preguntasTecnicasActivas],
   )
 
   const [respuestas, setRespuestas] = useState<Record<string, string>>(() => extraerSoloRespuestas(previa?.respuestas))
@@ -142,6 +190,31 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
     : fase === 'tecnica'
       ? 'Avanza a Fase 3 (CEO)'
       : 'Avanza a Fase 4 (Oferta laboral)'
+
+  const plantillaActiva = plantillasTecnicas.find((p) => p.id === plantillaId) ?? null
+
+  const aplicarPlantillaTecnica = (idSeleccionado: string) => {
+    setPlantillaId(idSeleccionado)
+    setEditandoPreguntaId(null)
+    setBorradorPregunta('')
+    // Limpia ediciones previas sobre tec_* para mostrar limpiamente la nueva plantilla.
+    setPreguntasEditadas((prev) => {
+      const siguiente = { ...prev }
+      for (const k of Object.keys(siguiente)) {
+        if (/^tec_\d+$/.test(k)) delete siguiente[k]
+      }
+      return siguiente
+    })
+    if (!idSeleccionado) {
+      setPreguntasTecnicasActivas(formulario.preguntasTecnicas)
+      setNombrePlantillaUsada('')
+      return
+    }
+    const elegida = plantillasTecnicas.find((p) => p.id === idSeleccionado)
+    if (!elegida) return
+    setPreguntasTecnicasActivas([...elegida.preguntas])
+    setNombrePlantillaUsada(elegida.nombre)
+  }
 
   const iniciarEdicionPregunta = (id: string, textoActual: string) => {
     setEditandoPreguntaId(id)
@@ -191,6 +264,16 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
     }
 
     const respuestasCombinadas: Record<string, string> = { ...respuestas }
+    // En Fase 2 guardamos siempre el texto exacto de cada pregunta técnica (sea de plantilla o personalizada)
+    // para que la evaluación sea inmutable y la CEO en Fase 3 lea exactamente lo que se preguntó.
+    if (fase === 'tecnica') {
+      if (nombrePlantillaUsada) respuestasCombinadas[CLAVE_PLANTILLA_TECNICA] = nombrePlantillaUsada
+      const bloqueTecnico = bloques.find((b) => b.id === 'dominio_tecnico')
+      for (const q of bloqueTecnico?.preguntas ?? []) {
+        const textoFinal = (editadasFinales[q.id] ?? q.texto).trim()
+        if (textoFinal) respuestasCombinadas[clavePreguntaEditada(q.id)] = textoFinal
+      }
+    }
     for (const [id, texto] of Object.entries(editadasFinales)) {
       respuestasCombinadas[clavePreguntaEditada(id)] = texto
     }
@@ -264,6 +347,34 @@ export default function ModalEntrevista({ postulacion, formulario, fase, onCerra
             {fasesPrevias.map((ev) => (
               <ResumenEvaluacionPrevia key={ev.fase} ev={ev} formulario={formulario} />
             ))}
+          </div>
+        )}
+
+        {fase === 'tecnica' && plantillasTecnicas.length > 0 && (
+          <div className="panel-previo" style={{ marginBottom: 12 }}>
+            <div className="campo" style={{ marginBottom: plantillaActiva?.descripcion ? 6 : 0 }}>
+              <label htmlFor="sel-plantilla-tec">
+                Plantilla de rúbrica técnica
+                {nombrePlantillaUsada && !plantillaId && (
+                  <span className="pregunta-editada-marca">(usada antes: {nombrePlantillaUsada})</span>
+                )}
+              </label>
+              <select
+                id="sel-plantilla-tec"
+                value={plantillaId}
+                onChange={(e) => aplicarPlantillaTecnica(e.target.value)}
+              >
+                <option value="">Preguntas configuradas en la vacante</option>
+                {plantillasTecnicas.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.nombre}{pt.area ? ` (${pt.area})` : ''} — {pt.preguntas.length} preguntas
+                  </option>
+                ))}
+              </select>
+            </div>
+            {plantillaActiva?.descripcion && (
+              <div className="ayuda" style={{ marginTop: 0 }}>{plantillaActiva.descripcion}</div>
+            )}
           </div>
         )}
 

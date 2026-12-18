@@ -181,7 +181,7 @@ create table formularios_reclutamiento (
 );
 
 -- Configuración interna de la vacante (nunca legible por "anon"):
--- supervisor técnico, CEO, salario de referencia para Fase 1 y hasta 6 preguntas técnicas de Fase 2.
+-- supervisor técnico, CEO, salario de referencia para Fase 1 y preguntas técnicas de Fase 2.
 create table formularios_reclutamiento_config (
   formulario_id      uuid primary key references formularios_reclutamiento on delete cascade,
   supervisor_id      uuid references empleados(id),
@@ -189,6 +189,18 @@ create table formularios_reclutamiento_config (
   salario_referencia text check (salario_referencia is null or length(salario_referencia) <= 300),
   preguntas_tecnicas jsonb not null default '[]' check (octet_length(preguntas_tecnicas::text) <= 5000),
   actualizado_en     timestamptz not null default now()
+);
+
+-- Plantillas reutilizables de preguntas técnicas (Ventas, User Success, Diseño, etc.).
+create table plantillas_rubrica_tecnica (
+  id             uuid primary key default gen_random_uuid(),
+  nombre         text not null,
+  area           text,
+  descripcion    text,
+  preguntas      jsonb not null default '[]'::jsonb,
+  creado_por     uuid references empleados(id),
+  creado_en      timestamptz not null default now(),
+  actualizado_en timestamptz not null default now()
 );
 
 create table postulaciones (
@@ -934,6 +946,7 @@ alter table avisos_pendientes  enable row level security;
 alter table vacaciones_solicitudes enable row level security;
 alter table formularios_reclutamiento enable row level security;
 alter table formularios_reclutamiento_config enable row level security;
+alter table plantillas_rubrica_tecnica enable row level security;
 alter table postulaciones enable row level security;
 alter table postulacion_evaluaciones enable row level security;
 alter table pagos enable row level security;
@@ -995,6 +1008,10 @@ create policy post_admin   on postulaciones for all to authenticated
   using (es_admin()) with check (es_admin());
 create policy eval_ver     on postulacion_evaluaciones for select to authenticated
   using (es_admin() or es_entrevistador_de_postulacion(postulacion_id));
+create policy pt_ver       on plantillas_rubrica_tecnica for select to authenticated
+  using (exists (select 1 from empleados e where e.id = auth.uid() and e.activo));
+create policy pt_admin     on plantillas_rubrica_tecnica for all to authenticated
+  using (es_admin()) with check (es_admin());
 
 -- Pagos: cada persona ve SOLO sus pagos ya marcados como pagados (los borradores y pendientes no);
 -- el administrador gestiona todo.
@@ -1027,6 +1044,7 @@ grant select, insert, update, delete on
   documentos,
   formularios_reclutamiento,
   formularios_reclutamiento_config,
+  plantillas_rubrica_tecnica,
   postulaciones,
   pagos
 to authenticated;

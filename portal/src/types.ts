@@ -162,6 +162,20 @@ export interface Postulacion {
   versionPrivacidad: string
 }
 
+export interface PlantillaRubricaTecnica {
+  id: string
+  nombre: string
+  area: string
+  descripcion: string
+  preguntas: string[]
+  actualizadoEn: string
+}
+
+export type BorradorPlantillaTecnica = Pick<
+  PlantillaRubricaTecnica,
+  'nombre' | 'area' | 'descripcion' | 'preguntas'
+> & { id?: string }
+
 export interface EntrevistaAsignada {
   postulacion: Postulacion
   formulario: Pick<

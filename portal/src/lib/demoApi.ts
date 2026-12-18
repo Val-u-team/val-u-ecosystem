@@ -11,9 +11,9 @@ import {
 import { VERSION_PRIVACIDAD } from './privacidad'
 import { errorDeArchivoPago, errorDePago, mesAnterior, periodoActual } from './pagos'
 import type {
-  BorradorEvaluacion, BorradorPago, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado,
+  BorradorEvaluacion, BorradorPago, BorradorPlantillaTecnica, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado,
   EntrevistaAsignada, EvaluacionEntrevista, FaseEntrevista, FichaAdmin, FichaCompleta, Financieros,
-  FormularioReclutamiento, Pago, Postulacion, Preferencias, Solicitud, SolicitudVacaciones,
+  FormularioReclutamiento, Pago, PlantillaRubricaTecnica, Postulacion, Preferencias, Solicitud, SolicitudVacaciones,
 } from '../types'
 
 // En el estado se guardan solo los nombres de archivo; el contenido va aparte (ver "archivos").
@@ -36,6 +36,55 @@ interface Estado {
   formularios: FormularioReclutamiento[]
   postulaciones: PostulacionGuardada[]
   pagos: PagoGuardado[]
+  plantillasTecnicas?: PlantillaRubricaTecnica[]
+}
+
+function plantillasTecnicasDemo(): PlantillaRubricaTecnica[] {
+  const ahora = new Date().toISOString()
+  return [
+    {
+      id: 'demo-pt-ventas',
+      nombre: 'Ventas',
+      area: 'Ventas',
+      descripcion: 'Rúbrica técnica para evaluar prospección, manejo de objeciones, seguimiento y cierre consultivo.',
+      preguntas: [
+        '¿Cómo estructurarías una primera llamada o conversación de descubrimiento con un prospecto interesado en Val-u?',
+        'Simulacro breve: el cliente dice que el servicio le parece costoso o que lo pensará después. ¿Cómo manejas esa objeción?',
+        '¿Qué herramientas o CRM has usado para hacer seguimiento a leads y evitar que se enfríen oportunidades?',
+        'Cuéntanos sobre una meta de ventas exigente que lograste cumplir (o qué aprendiste cuando no la alcanzaste).',
+        '¿Qué indicadores clave (KPIs) revisas semanalmente para medir tu propio desempeño comercial?',
+      ],
+      actualizadoEn: ahora,
+    },
+    {
+      id: 'demo-pt-us',
+      nombre: 'User Success',
+      area: 'User Success',
+      descripcion: 'Rúbrica técnica para evaluar acompañamiento al usuario, retención, empatía y resolución de casos.',
+      preguntas: [
+        'Si un estudiante o cliente reporta frustración porque siente que no avanza como esperaba, ¿cuál sería tu plan paso a paso?',
+        '¿Cómo organizas el seguimiento proactivo de múltiples usuarios para detectar riesgos de abandono antes de que ocurran?',
+        'Describe una experiencia resolviendo un problema complejo donde tuviste que coordinar con otras áreas (producto, profesores o soporte).',
+        '¿Qué métricas consideras clave para saber si un usuario realmente está teniendo éxito con el servicio?',
+        'Caso práctico: redacta o explica cómo darías una respuesta clara, cercana y orientada a solución ante un inconveniente técnico.',
+      ],
+      actualizadoEn: ahora,
+    },
+    {
+      id: 'demo-pt-diseno',
+      nombre: 'Diseñador/a Gráfico / UX',
+      area: 'Diseño',
+      descripcion: 'Rúbrica técnica para evaluar criterio visual, dominio de herramientas, consistencia de marca e iteración.',
+      preguntas: [
+        'Muéstranos un proyecto de tu portafolio del que te sientas orgulloso/a: ¿cuál era el objetivo y por qué tomaste esas decisiones visuales?',
+        '¿Cuál es tu flujo de trabajo habitual en Figma / suite de diseño desde que recibes un brief hasta la entrega final?',
+        '¿Cómo aseguras consistencia con la identidad visual de una marca cuando diseñas piezas para distintos formatos (web, redes, presentaciones)?',
+        'Cuéntanos una ocasión en la que recibiste feedback fuerte sobre un diseño y cómo lo integraste sin perder calidad ni plazos.',
+        'Caso práctico: ¿qué mejorarías visual o funcionalmente en una pantalla o pieza actual de Val-u?',
+      ],
+      actualizadoEn: ahora,
+    },
+  ]
 }
 
 // Al cambiar la forma de los datos de demostración se sube la versión y se siembran de nuevo.
@@ -289,7 +338,7 @@ function sembrar(): Estado {
       fechaPago: `${anterior.slice(0, 8)}28`, estado: 'pagado' as const, factura: '', retencion: '',
       avisoEnviadoEn: '',
     }))
-  return { registros, solicitudes: [], vacaciones, ...reclutamientoDemo(), pagos }
+  return { registros, solicitudes: [], vacaciones, ...reclutamientoDemo(), pagos, plantillasTecnicas: plantillasTecnicasDemo() }
 }
 
 function leer(): Estado {
@@ -617,7 +666,7 @@ export function crearDemoApi(): Api {
         enlaceAgenda: b.enlaceAgenda.trim(), preguntas: b.preguntas,
         supervisorId: b.supervisorId ?? '', ceoId: b.ceoId ?? '',
         salarioReferencia: (b.salarioReferencia ?? '').trim(),
-        preguntasTecnicas: (b.preguntasTecnicas ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 6),
+        preguntasTecnicas: (b.preguntasTecnicas ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 10),
       }
       if (b.id) {
         const f = e.formularios.find((x) => x.id === b.id)
@@ -754,6 +803,56 @@ export function crearDemoApi(): Api {
       const p = e.postulaciones.find((x) => x.id === postulacionId)
       if (!p) throw new Error('Postulación no encontrada')
       p.onboardingChecklist = checklist
+      guardar(e)
+    },
+
+    async listarPlantillasTecnicas(): Promise<PlantillaRubricaTecnica[]> {
+      await pausa()
+      const e = leer()
+      if (!Array.isArray(e.plantillasTecnicas)) {
+        e.plantillasTecnicas = plantillasTecnicasDemo()
+        guardar(e)
+      }
+      return [...e.plantillasTecnicas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    },
+
+    async guardarPlantillaTecnica(p: BorradorPlantillaTecnica): Promise<PlantillaRubricaTecnica> {
+      const e = leer()
+      exigirAdmin(e)
+      if (!Array.isArray(e.plantillasTecnicas)) e.plantillasTecnicas = plantillasTecnicasDemo()
+      const nombre = p.nombre.trim()
+      const preguntas = p.preguntas.map((q) => q.trim()).filter(Boolean).slice(0, 10)
+      if (!nombre) throw new Error('Escribe un nombre para la plantilla técnica.')
+      if (preguntas.length === 0) throw new Error('Agrega al menos una pregunta técnica.')
+      const ahora = new Date().toISOString()
+      if (p.id) {
+        const existente = e.plantillasTecnicas.find((x) => x.id === p.id)
+        if (!existente) throw new Error('Plantilla no encontrada')
+        existente.nombre = nombre
+        existente.area = p.area.trim()
+        existente.descripcion = p.descripcion.trim()
+        existente.preguntas = preguntas
+        existente.actualizadoEn = ahora
+        guardar(e)
+        return { ...existente }
+      }
+      const nueva: PlantillaRubricaTecnica = {
+        id: crypto.randomUUID(),
+        nombre,
+        area: p.area.trim(),
+        descripcion: p.descripcion.trim(),
+        preguntas,
+        actualizadoEn: ahora,
+      }
+      e.plantillasTecnicas.push(nueva)
+      guardar(e)
+      return nueva
+    },
+
+    async eliminarPlantillaTecnica(id: string) {
+      const e = leer()
+      exigirAdmin(e)
+      e.plantillasTecnicas = (e.plantillasTecnicas ?? []).filter((x) => x.id !== id)
       guardar(e)
     },
 

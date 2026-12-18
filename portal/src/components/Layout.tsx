@@ -69,6 +69,7 @@ export default function Layout() {
                   { a: '/solicitudes', texto: 'Solicitudes de cambio', contador: pendientes },
                   { a: '/equipo', texto: 'Vacaciones del equipo', contador: vacacionesPendientes },
                   { a: '/reclutamiento', texto: 'Reclutamiento' },
+                  { a: '/reclutamiento/plantillas', texto: 'Plantillas técnicas' },
                   { a: '/entrevistas', texto: 'Mis entrevistas', contador: entrevistasPendientes },
                   { a: '/pagos', texto: 'Pagos' },
                   { a: '/nuevo-empleado', texto: 'Nuevo empleado' },

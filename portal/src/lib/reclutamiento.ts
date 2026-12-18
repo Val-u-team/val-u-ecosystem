@@ -148,7 +148,7 @@ export function bloquesRubrica(
   }
 
   if (fase === 'tecnica') {
-    const limpias = preguntasTecnicas.map((p) => p.trim()).filter(Boolean).slice(0, 6)
+    const limpias = preguntasTecnicas.map((p) => p.trim()).filter(Boolean).slice(0, 10)
     const preguntasBloqueTecnico: PreguntaRubrica[] = limpias.length > 0
       ? limpias.map((texto, i) => ({ id: `tec_${i + 1}`, texto }))
       : [

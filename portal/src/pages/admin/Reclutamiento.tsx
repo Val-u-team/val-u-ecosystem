@@ -46,7 +46,10 @@ export default function Reclutamiento() {
     <>
       <div className="cabecera-pagina">
         <h1>Reclutamiento</h1>
-        <Link className="boton" to="/reclutamiento/nuevo">Nuevo formulario</Link>
+        <div className="acciones">
+          <Link className="boton secundario" to="/reclutamiento/plantillas">Plantillas técnicas</Link>
+          <Link className="boton" to="/reclutamiento/nuevo">Nuevo formulario</Link>
+        </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {aviso && <p className="exito" role="status">{aviso}</p>}

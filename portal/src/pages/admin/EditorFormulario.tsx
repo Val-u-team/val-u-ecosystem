@@ -10,7 +10,7 @@ import {
 } from '../../lib/reclutamiento'
 import { nombreCompleto } from '../../lib/utiles'
 import type {
-  Empleado, FormularioReclutamiento, Modalidad, Pregunta, Respuestas, TipoFormulario, TipoPregunta,
+  Empleado, FormularioReclutamiento, Modalidad, PlantillaRubricaTecnica, Pregunta, Respuestas, TipoFormulario, TipoPregunta,
 } from '../../types'
 
 export default function EditorFormulario() {
@@ -29,6 +29,8 @@ export default function EditorFormulario() {
   const [salarioReferencia, setSalarioReferencia] = useState('')
   const [preguntasTecnicas, setPreguntasTecnicas] = useState<string[]>([])
   const [nuevaTecnica, setNuevaTecnica] = useState('')
+  const [plantillasTecnicas, setPlantillasTecnicas] = useState<PlantillaRubricaTecnica[]>([])
+  const [plantillaSeleccionada, setPlantillaSeleccionada] = useState('')
   const [empleados, setEmpleados] = useState<Empleado[]>([])
   const [preguntas, setPreguntas] = useState<Pregunta[]>(preguntasPorDefecto)
   const [nuevaEtiqueta, setNuevaEtiqueta] = useState('')
@@ -40,6 +42,7 @@ export default function EditorFormulario() {
 
   useEffect(() => {
     api.listarEmpleados().then((lista) => setEmpleados(lista.filter((e) => e.activo))).catch(() => setEmpleados([]))
+    api.listarPlantillasTecnicas().then(setPlantillasTecnicas).catch(() => setPlantillasTecnicas([]))
   }, [api])
 
   useEffect(() => {
@@ -166,7 +169,39 @@ export default function EditorFormulario() {
             <div className="ayuda">Aparece como recordatorio en la entrevista de Talento Humano para filtrar expectativas temprano.</div>
           </div>
           <div className="campo" style={{ marginBottom: 0 }}>
-            <label htmlFor="nueva-tec">Preguntas técnicas para el Jefe Directo en Fase 2 (máximo 6, según el manual)</label>
+            <div className="cabecera-pagina" style={{ marginBottom: 6 }}>
+              <label htmlFor="nueva-tec" style={{ marginBottom: 0 }}>
+                Preguntas técnicas para el Jefe Directo en Fase 2 (máximo 10)
+              </label>
+              <Link className="pequeno" to="/reclutamiento/plantillas">Administrar plantillas técnicas</Link>
+            </div>
+            {plantillasTecnicas.length > 0 && (
+              <div className="panel-previo" style={{ marginBottom: 10 }}>
+                <div className="acciones" style={{ flexWrap: 'wrap' }}>
+                  <select
+                    aria-label="Cargar desde una plantilla técnica"
+                    style={{ flex: 1, minWidth: 220 }}
+                    value={plantillaSeleccionada}
+                    onChange={(e) => {
+                      const pid = e.target.value
+                      setPlantillaSeleccionada(pid)
+                      const elegida = plantillasTecnicas.find((x) => x.id === pid)
+                      if (elegida) setPreguntasTecnicas([...elegida.preguntas])
+                    }}
+                  >
+                    <option value="">Cargar desde una plantilla técnica…</option>
+                    {plantillasTecnicas.map((pt) => (
+                      <option key={pt.id} value={pt.id}>
+                        {pt.nombre}{pt.area ? ` (${pt.area})` : ''} — {pt.preguntas.length} preguntas
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="ayuda" style={{ marginTop: 4 }}>
+                  Al elegir una plantilla se cargan sus preguntas abajo y puedes ajustarlas si lo necesitas.
+                </div>
+              </div>
+            )}
             {preguntasTecnicas.map((pt, idx) => (
               <div className="acciones" key={idx} style={{ marginBottom: 6, flexWrap: 'nowrap' }}>
                 <input value={pt} aria-label={`Pregunta técnica ${idx + 1}`}
@@ -177,7 +212,7 @@ export default function EditorFormulario() {
                 </button>
               </div>
             ))}
-            {preguntasTecnicas.length < 6 && (
+            {preguntasTecnicas.length < 10 && (
               <div className="acciones" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
                 <input id="nueva-tec" value={nuevaTecnica} placeholder="Escribe una pregunta técnica o de prueba práctica…"
                   onChange={(e) => setNuevaTecnica(e.target.value)}

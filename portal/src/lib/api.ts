@@ -1,7 +1,7 @@
 import type {
-  BorradorEvaluacion, BorradorFormulario, BorradorPago, Compensacion, DatosParaPagar, Pago, DatosAlta,
+  BorradorEvaluacion, BorradorFormulario, BorradorPago, BorradorPlantillaTecnica, Compensacion, DatosParaPagar, Pago, DatosAlta,
   DatosPrimerIngreso, Empleado, EntrevistaAsignada, EstadoFormulario, EstadoPostulacion, FichaAdmin,
-  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, Postulacion, Preferencias, Respuestas,
+  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, PlantillaRubricaTecnica, Postulacion, Preferencias, Respuestas,
   Solicitud, SolicitudVacaciones, TipoCorreoReclutamiento,
 } from '../types'
 
@@ -66,6 +66,10 @@ export interface Api {
   actualizarOnboarding(postulacionId: string, checklist: Record<string, boolean>): Promise<void>
   // Entrevistas asignadas al usuario actual (Jefe Directo Fase 2 o CEO Fase 3).
   misEntrevistasAsignadas(): Promise<EntrevistaAsignada[]>
+  // Plantillas reutilizables de preguntas técnicas para entrevistas Fase 2.
+  listarPlantillasTecnicas(): Promise<PlantillaRubricaTecnica[]>
+  guardarPlantillaTecnica(p: BorradorPlantillaTecnica): Promise<PlantillaRubricaTecnica>
+  eliminarPlantillaTecnica(id: string): Promise<void>
 
   // Pagos: cada persona ve los suyos (solo los ya pagados)
   misPagos(): Promise<Pago[]>

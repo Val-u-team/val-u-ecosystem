@@ -18,6 +18,7 @@ const Pagos = lazy(() => import('./pages/admin/Pagos'))
 const Postular = lazy(() => import('./pages/Postular'))
 const Privacidad = lazy(() => import('./pages/Privacidad'))
 const Reclutamiento = lazy(() => import('./pages/admin/Reclutamiento'))
+const PlantillasTecnicas = lazy(() => import('./pages/admin/PlantillasTecnicas'))
 const EditorFormulario = lazy(() => import('./pages/admin/EditorFormulario'))
 const Postulaciones = lazy(() => import('./pages/admin/Postulaciones'))
 const Directorio = lazy(() => import('./pages/admin/Directorio'))
@@ -82,6 +83,7 @@ export default function App() {
             <Route path="/solicitudes" element={<Protegida soloAdmin><Solicitudes /></Protegida>} />
             <Route path="/nuevo-empleado" element={<Protegida soloAdmin><NuevoEmpleado /></Protegida>} />
             <Route path="/reclutamiento" element={<Protegida soloAdmin><Reclutamiento /></Protegida>} />
+            <Route path="/reclutamiento/plantillas" element={<Protegida soloAdmin><PlantillasTecnicas /></Protegida>} />
             <Route path="/reclutamiento/nuevo" element={<Protegida soloAdmin><EditorFormulario /></Protegida>} />
             <Route path="/reclutamiento/:id/editar" element={<Protegida soloAdmin><EditorFormulario /></Protegida>} />
             <Route path="/reclutamiento/:id/postulaciones" element={<Protegida soloAdmin><Postulaciones /></Protegida>} />

@@ -5,9 +5,9 @@ import { errorDeArchivoPago, errorDePago } from './pagos'
 import { esVisible, ordenarPostulacionesPorCalidad, respuestasVisibles, slugDe } from './reclutamiento'
 import { hoyISO } from './vacaciones'
 import type {
-  BorradorEvaluacion, Compensacion, DatosAlta, DatosPrimerIngreso, DocumentoPago, Empleado,
+  BorradorEvaluacion, BorradorPlantillaTecnica, Compensacion, DatosAlta, DatosPrimerIngreso, DocumentoPago, Empleado,
   EntrevistaAsignada, EvaluacionEntrevista, FaseEntrevista, FichaAdmin, FichaCompleta, Financieros,
-  FormularioReclutamiento, MiembroEquipo, Pago, Postulacion, Preferencias, Solicitud, SolicitudVacaciones,
+  FormularioReclutamiento, MiembroEquipo, Pago, PlantillaRubricaTecnica, Postulacion, Preferencias, Solicitud, SolicitudVacaciones,
 } from '../types'
 
 type Fila = Record<string, unknown>
@@ -470,7 +470,7 @@ export function crearSupabaseApi(): Api {
         supervisor_id: b.supervisorId || null,
         ceo_id: b.ceoId || null,
         salario_referencia: b.salarioReferencia.trim() || null,
-        preguntas_tecnicas: b.preguntasTecnicas.map((p) => p.trim()).filter(Boolean).slice(0, 6),
+        preguntas_tecnicas: b.preguntasTecnicas.map((p) => p.trim()).filter(Boolean).slice(0, 10),
         actualizado_en: new Date().toISOString(),
       })
       fallo(cfg.error)
@@ -551,6 +551,59 @@ export function crearSupabaseApi(): Api {
     async actualizarOnboarding(postulacionId, checklist) {
       const { error } = await sb.from('postulaciones')
         .update({ onboarding_checklist: checklist }).eq('id', postulacionId)
+      fallo(error)
+    },
+
+    async listarPlantillasTecnicas(): Promise<PlantillaRubricaTecnica[]> {
+      const { data, error } = await sb.from('plantillas_rubrica_tecnica')
+        .select('*')
+        .order('nombre')
+      fallo(error)
+      return ((data ?? []) as Fila[]).map((f) => ({
+        id: String(f.id ?? ''),
+        nombre: String(f.nombre ?? ''),
+        area: String(f.area ?? ''),
+        descripcion: String(f.descripcion ?? ''),
+        preguntas: Array.isArray(f.preguntas) ? f.preguntas.map((x) => String(x)).filter(Boolean) : [],
+        actualizadoEn: String(f.actualizado_en ?? ''),
+      }))
+    },
+
+    async guardarPlantillaTecnica(p: BorradorPlantillaTecnica): Promise<PlantillaRubricaTecnica> {
+      const preguntasLimpias = p.preguntas.map((q) => q.trim()).filter(Boolean).slice(0, 10)
+      const campos = {
+        nombre: p.nombre.trim(),
+        area: p.area.trim() || null,
+        descripcion: p.descripcion.trim() || null,
+        preguntas: preguntasLimpias,
+        actualizado_en: new Date().toISOString(),
+      }
+      if (!campos.nombre) throw new Error('Escribe un nombre para la plantilla técnica.')
+      if (preguntasLimpias.length === 0) throw new Error('Agrega al menos una pregunta técnica.')
+      let fila: Fila
+      if (p.id) {
+        const { data, error } = await sb.from('plantillas_rubrica_tecnica')
+          .update(campos).eq('id', p.id).select('*').single()
+        fallo(error)
+        fila = data as Fila
+      } else {
+        const { data, error } = await sb.from('plantillas_rubrica_tecnica')
+          .insert({ ...campos, creado_por: await miId() }).select('*').single()
+        fallo(error)
+        fila = data as Fila
+      }
+      return {
+        id: String(fila.id ?? ''),
+        nombre: String(fila.nombre ?? ''),
+        area: String(fila.area ?? ''),
+        descripcion: String(fila.descripcion ?? ''),
+        preguntas: Array.isArray(fila.preguntas) ? fila.preguntas.map((x) => String(x)).filter(Boolean) : [],
+        actualizadoEn: String(fila.actualizado_en ?? ''),
+      }
+    },
+
+    async eliminarPlantillaTecnica(id: string) {
+      const { error } = await sb.from('plantillas_rubrica_tecnica').delete().eq('id', id)
       fallo(error)
     },
 
