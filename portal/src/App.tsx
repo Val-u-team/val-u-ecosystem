@@ -31,6 +31,7 @@ function Protegida({ children, soloAdmin = false }: { children: ReactNode; soloA
   if (!usuario) return <Navigate to="/entrar" replace />
   if (usuario.debeCambiarClave) return <Navigate to="/nueva-clave" replace />
   if (!usuario.perfilCompleto) return <Navigate to="/primer-ingreso" replace />
+  if (!usuario.preferenciasCompletadas) return <Navigate to="/encuesta-inicial" replace />
   if (soloAdmin && usuario.rol !== 'admin') return <Navigate to="/perfil" replace />
   return <>{children}</>
 }
@@ -40,6 +41,7 @@ function Inicio() {
   if (!usuario) return <Navigate to="/entrar" replace />
   if (usuario.debeCambiarClave) return <Navigate to="/nueva-clave" replace />
   if (!usuario.perfilCompleto) return <Navigate to="/primer-ingreso" replace />
+  if (!usuario.preferenciasCompletadas) return <Navigate to="/encuesta-inicial" replace />
   return <Navigate to={usuario.rol === 'admin' ? '/directorio' : '/perfil'} replace />
 }
 
@@ -60,6 +62,12 @@ export default function App() {
             !usuario ? <Navigate to="/entrar" replace />
               : usuario.debeCambiarClave ? <Navigate to="/nueva-clave" replace />
                 : usuario.perfilCompleto ? <Navigate to="/" replace /> : <PrimerIngreso />
+          } />
+          <Route path="/encuesta-inicial" element={
+            !usuario ? <Navigate to="/entrar" replace />
+              : usuario.debeCambiarClave ? <Navigate to="/nueva-clave" replace />
+                : !usuario.perfilCompleto ? <Navigate to="/primer-ingreso" replace />
+                  : usuario.preferenciasCompletadas ? <Navigate to="/" replace /> : <MisPreferencias inicial />
           } />
           <Route element={<Protegida><Layout /></Protegida>}>
             <Route path="/perfil" element={<MiPerfil />} />

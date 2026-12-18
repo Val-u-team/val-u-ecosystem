@@ -194,7 +194,7 @@ function nuevoEmpleado(
     correoCorporativo: `${nombres.toLowerCase()}.${apellidos.toLowerCase()}@demo.test`,
     telefono: completo ? `+58 412 000 ${1000 + n}` : '', pais: completo ? pais : '',
     ciudad: completo ? ciudad : '', cargo, departamento: '', perfilCompleto: completo,
-    debeCambiarClave: false, supervisorId: '',
+    debeCambiarClave: false, preferenciasCompletadas: completo, supervisorId: '',
   }
 }
 
@@ -410,7 +410,9 @@ export function crearDemoApi(): Api {
 
     async guardarPreferencias(p) {
       const e = leer()
-      buscar(e, usuarioId()).preferencias = p
+      const r = buscar(e, usuarioId())
+      r.preferencias = p
+      r.empleado.preferenciasCompletadas = Boolean(p.completada)
       guardar(e)
     },
 
@@ -925,7 +927,7 @@ export function crearDemoApi(): Api {
           id: crypto.randomUUID(), rol: d.rol, activo: true, nombres: d.nombres,
           apellidos: d.apellidos, ci: '', rif: '', fechaNacimiento: '', fechaIngreso: d.fechaIngreso,
           correoPersonal: '', correoCorporativo: correo, telefono: '', pais: '', ciudad: '',
-          cargo: d.cargo, departamento: '', perfilCompleto: false, debeCambiarClave: false, supervisorId: d.supervisorId ?? '',
+          cargo: d.cargo, departamento: '', perfilCompleto: false, debeCambiarClave: false, preferenciasCompletadas: false, supervisorId: d.supervisorId ?? '',
         },
         financieros: { ...FINANCIEROS_VACIOS },
         preferencias: { ...PREFERENCIAS_VACIAS },

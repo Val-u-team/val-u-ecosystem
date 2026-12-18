@@ -69,9 +69,16 @@ export function crearSupabaseApi(): Api {
   }
 
   const empleadoPorId = async (id: string): Promise<Empleado | null> => {
-    const { data, error } = await sb.from('empleados').select('*').eq('id', id).maybeSingle()
-    fallo(error)
-    return data ? camel<Empleado>(data as Fila) : null
+    const [emp, pref] = await Promise.all([
+      sb.from('empleados').select('*').eq('id', id).maybeSingle(),
+      sb.from('preferencias').select('completada').eq('empleado_id', id).maybeSingle(),
+    ])
+    fallo(emp.error); fallo(pref.error)
+    if (!emp.data) return null
+    return {
+      ...camel<Empleado>(emp.data as Fila),
+      preferenciasCompletadas: Boolean((pref.data as Fila | null)?.completada),
+    }
   }
 
   // Enlaces temporales (5 min) al último archivo de cada tipo: uno para ver y otro para descargar.
@@ -620,9 +627,12 @@ export function crearSupabaseApi(): Api {
     },
 
     async listarEmpleados() {
-      const { data, error } = await sb.from('empleados').select('*').order('apellidos')
-      fallo(error)
-      return ((data ?? []) as Fila[]).map((f) => camel<Empleado>(f))
+      const emp = (await sb.from('empleados').select('*').order('apellidos'))
+      fallo(emp.error)
+      return ((emp.data ?? []) as Fila[]).map((f) => ({
+        ...camel<Empleado>(f),
+        preferenciasCompletadas: true,
+      }))
     },
 
     async ficha(id): Promise<FichaAdmin> {

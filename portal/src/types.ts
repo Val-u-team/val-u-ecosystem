@@ -20,6 +20,7 @@ export interface Empleado {
   departamento: string
   perfilCompleto: boolean
   debeCambiarClave: boolean
+  preferenciasCompletadas: boolean
   supervisorId: string
 }
 
