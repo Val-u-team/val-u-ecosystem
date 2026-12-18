@@ -12,6 +12,7 @@ const MiPerfil = lazy(() => import('./pages/MiPerfil'))
 const MisPreferencias = lazy(() => import('./pages/MisPreferencias'))
 const Vacaciones = lazy(() => import('./pages/Vacaciones'))
 const Equipo = lazy(() => import('./pages/Equipo'))
+const EntrevistasAsignadas = lazy(() => import('./pages/EntrevistasAsignadas'))
 const MisPagos = lazy(() => import('./pages/MisPagos'))
 const Pagos = lazy(() => import('./pages/admin/Pagos'))
 const Postular = lazy(() => import('./pages/Postular'))
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="/preferencias" element={<MisPreferencias />} />
             <Route path="/vacaciones" element={<Vacaciones />} />
             <Route path="/equipo" element={<Equipo />} />
+            <Route path="/entrevistas" element={<EntrevistasAsignadas />} />
             <Route path="/mis-pagos" element={<MisPagos />} />
             <Route path="/pagos" element={<Protegida soloAdmin><Pagos /></Protegida>} />
             <Route path="/directorio" element={<Protegida soloAdmin><Directorio /></Protegida>} />

@@ -9,6 +9,8 @@ export default function Layout() {
   const [pendientes, setPendientes] = useState(0)
   const [veEquipo, setVeEquipo] = useState(false)
   const [vacacionesPendientes, setVacacionesPendientes] = useState(0)
+  const [entrevistasTotal, setEntrevistasTotal] = useState(0)
+  const [entrevistasPendientes, setEntrevistasPendientes] = useState(0)
   const esAdmin = usuario?.rol === 'admin'
   const usuarioId = usuario?.id
 
@@ -21,13 +23,23 @@ export default function Layout() {
   useEffect(() => {
     let vigente = true
     ;(async () => {
-      const miembros = esAdmin ? [] : await api.miEquipo()
+      const [miembros, asignadas] = await Promise.all([
+        esAdmin ? Promise.resolve([]) : api.miEquipo(),
+        api.misEntrevistasAsignadas().catch(() => []),
+      ])
       const supervisa = esAdmin || miembros.length > 0
       const lista = supervisa ? await api.vacacionesDelEquipo() : []
       if (!vigente) return
       setVeEquipo(supervisa)
       setVacacionesPendientes(lista.filter((s) => (s.estado === 'pendiente' || s.estado === 'contraoferta_pendiente') && s.empleadoId !== usuarioId).length)
-    })().catch(() => { if (vigente) { setVeEquipo(false); setVacacionesPendientes(0) } })
+      setEntrevistasTotal(asignadas.length)
+      setEntrevistasPendientes(asignadas.filter((x) => !x.yaEvaluada).length)
+    })().catch(() => {
+      if (vigente) {
+        setVeEquipo(false); setVacacionesPendientes(0)
+        setEntrevistasTotal(0); setEntrevistasPendientes(0)
+      }
+    })
     return () => { vigente = false }
   }, [api, esAdmin, usuarioId, pathname])
 
@@ -48,10 +60,11 @@ export default function Layout() {
               <>
                 <NavLink to="/directorio">Directorio</NavLink>
                 <NavLink to="/dashboard">Dashboard</NavLink>
-                <MenuDesplegable titulo="Equipo" contador={pendientes + vacacionesPendientes} items={[
+                <MenuDesplegable titulo="Equipo" contador={pendientes + vacacionesPendientes + entrevistasPendientes} items={[
                   { a: '/solicitudes', texto: 'Solicitudes de cambio', contador: pendientes },
                   { a: '/equipo', texto: 'Vacaciones del equipo', contador: vacacionesPendientes },
                   { a: '/reclutamiento', texto: 'Reclutamiento' },
+                  { a: '/entrevistas', texto: 'Mis entrevistas', contador: entrevistasPendientes },
                   { a: '/pagos', texto: 'Pagos' },
                   { a: '/nuevo-empleado', texto: 'Nuevo empleado' },
                 ]} />
@@ -72,6 +85,12 @@ export default function Layout() {
                   <NavLink to="/equipo">
                     Mi equipo
                     {vacacionesPendientes > 0 && <span className="insignia-contador">{vacacionesPendientes}</span>}
+                  </NavLink>
+                )}
+                {entrevistasTotal > 0 && (
+                  <NavLink to="/entrevistas">
+                    Entrevistas
+                    {entrevistasPendientes > 0 && <span className="insignia-contador">{entrevistasPendientes}</span>}
                   </NavLink>
                 )}
               </>

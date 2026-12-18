@@ -2,12 +2,12 @@ import { createClient } from '@supabase/supabase-js'
 import type { Api, CambiosEmpleado } from './api'
 import { FINANCIEROS_VACIOS, PREFERENCIAS_VACIAS, valorActual } from './campos'
 import { errorDeArchivoPago, errorDePago } from './pagos'
-import { esVisible, respuestasVisibles, slugDe } from './reclutamiento'
+import { esVisible, ordenarPostulacionesPorCalidad, respuestasVisibles, slugDe } from './reclutamiento'
 import { hoyISO } from './vacaciones'
 import type {
-  Compensacion, DatosAlta, DatosPrimerIngreso, DocumentoPago, Empleado, FichaAdmin,
-  FichaCompleta, Financieros, FormularioReclutamiento, MiembroEquipo, Pago, Postulacion, Preferencias,
-  Solicitud, SolicitudVacaciones,
+  BorradorEvaluacion, Compensacion, DatosAlta, DatosPrimerIngreso, DocumentoPago, Empleado,
+  EntrevistaAsignada, EvaluacionEntrevista, FaseEntrevista, FichaAdmin, FichaCompleta, Financieros,
+  FormularioReclutamiento, MiembroEquipo, Pago, Postulacion, Preferencias, Solicitud, SolicitudVacaciones,
 } from '../types'
 
 type Fila = Record<string, unknown>
@@ -135,11 +135,61 @@ export function crearSupabaseApi(): Api {
 
   const aFormulario = (f: Fila): FormularioReclutamiento => {
     const conteo = (f.postulaciones as { count: number }[] | undefined)?.[0]?.count ?? 0
-    return { ...camel<FormularioReclutamiento>(f), totalPostulaciones: conteo }
+    const cruda = f.formularios_reclutamiento_config
+    const cfg = (Array.isArray(cruda) ? cruda[0] : cruda) as Fila | null | undefined
+    const base = camel<FormularioReclutamiento>(f)
+    return {
+      ...base,
+      totalPostulaciones: conteo,
+      supervisorId: (cfg?.supervisor_id as string | null) ?? '',
+      ceoId: (cfg?.ceo_id as string | null) ?? '',
+      salarioReferencia: (cfg?.salario_referencia as string | null) ?? '',
+      preguntasTecnicas: Array.isArray(cfg?.preguntas_tecnicas) ? (cfg.preguntas_tecnicas as string[]) : [],
+    }
+  }
+
+  const aEvaluaciones = (cruda: unknown): Partial<Record<FaseEntrevista, EvaluacionEntrevista>> => {
+    if (!Array.isArray(cruda)) return {}
+    const mapa: Partial<Record<FaseEntrevista, EvaluacionEntrevista>> = {}
+    for (const item of cruda as Fila[]) {
+      const fase = item.fase as FaseEntrevista
+      mapa[fase] = {
+        fase,
+        evaluadorId: (item.evaluador_id as string | null) ?? '',
+        evaluadorNombre: (item.evaluador_nombre as string | null) ?? '',
+        respuestas: (item.respuestas as Record<string, string> | null) ?? {},
+        puntajes: (item.puntajes as Record<string, number> | null) ?? {},
+        promedio: Number(item.promedio ?? 0),
+        avanza: typeof item.avanza === 'boolean' ? item.avanza : null,
+        comentarios: (item.comentarios as string | null) ?? '',
+        actualizadaEn: (item.actualizada_en as string | null) ?? '',
+      }
+    }
+    return mapa
+  }
+
+  const aPostulacion = (f: Fila, urls: Map<string, { ver: string; descarga: string }>): Postulacion => {
+    const base = camel<Postulacion>(f)
+    const guardados = (f.archivos ?? {}) as Record<string, { ruta: string; nombre: string }>
+    return {
+      ...base,
+      puntajePromedio: f.puntaje_promedio !== null && f.puntaje_promedio !== undefined ? Number(f.puntaje_promedio) : null,
+      entrevistadorTecnicoId: (f.entrevistador_tecnico_id as string | null) ?? '',
+      entrevistadorCeoId: (f.entrevistador_ceo_id as string | null) ?? '',
+      ofertaEnviadaEn: (f.oferta_enviada_en as string | null) ?? '',
+      motivoDescarte: (f.motivo_descarte as string | null) ?? '',
+      onboardingChecklist: (f.onboarding_checklist as Record<string, boolean> | null) ?? {},
+      evaluaciones: aEvaluaciones(f.postulacion_evaluaciones),
+      archivos: Object.fromEntries(Object.entries(guardados).map(([preguntaId, a]) => [
+        preguntaId, { nombre: a.nombre, ver: urls.get(a.ruta)?.ver ?? '', descarga: urls.get(a.ruta)?.descarga ?? '' },
+      ])),
+    }
   }
 
   const leerFormularioPublico = async (slug: string): Promise<FormularioReclutamiento | null> => {
-    const { data, error } = await sb.from('formularios_reclutamiento').select('*')
+    // Nunca solicita enlace_agenda ni configuración interna en la consulta pública.
+    const { data, error } = await sb.from('formularios_reclutamiento')
+      .select('id, slug, titulo, cargo, tipo, modalidad, estado, preguntas, creado_en')
       .eq('slug', slug).eq('estado', 'publicado').maybeSingle()
     fallo(error)
     return data ? aFormulario(data as Fila) : null
@@ -352,14 +402,16 @@ export function crearSupabaseApi(): Api {
 
     async listarFormularios() {
       const { data, error } = await sb.from('formularios_reclutamiento')
-        .select('*, postulaciones(count)').order('creado_en', { ascending: false })
+        .select('*, postulaciones(count), formularios_reclutamiento_config(*)')
+        .order('creado_en', { ascending: false })
       fallo(error)
       return ((data ?? []) as Fila[]).map(aFormulario)
     },
 
     async obtenerFormulario(id) {
       const { data, error } = await sb.from('formularios_reclutamiento')
-        .select('*, postulaciones(count)').eq('id', id).single()
+        .select('*, postulaciones(count), formularios_reclutamiento_config(*)')
+        .eq('id', id).single()
       fallo(error)
       return aFormulario(data as Fila)
     },
@@ -369,15 +421,26 @@ export function crearSupabaseApi(): Api {
         titulo: b.titulo.trim(), cargo: b.cargo.trim(), tipo: b.tipo, modalidad: b.modalidad,
         enlace_agenda: b.enlaceAgenda.trim() || null, preguntas: b.preguntas,
       }
-      if (b.id) {
-        const { error } = await sb.from('formularios_reclutamiento').update(campos).eq('id', b.id)
+      let formularioId = b.id ?? ''
+      if (formularioId) {
+        const { error } = await sb.from('formularios_reclutamiento').update(campos).eq('id', formularioId)
         fallo(error)
-        return b.id
+      } else {
+        const { data, error } = await sb.from('formularios_reclutamiento')
+          .insert({ ...campos, slug: slugDe(b.titulo), creado_por: await miId() }).select('id').single()
+        fallo(error)
+        formularioId = (data as Fila).id as string
       }
-      const { data, error } = await sb.from('formularios_reclutamiento')
-        .insert({ ...campos, slug: slugDe(b.titulo), creado_por: await miId() }).select('id').single()
-      fallo(error)
-      return (data as Fila).id as string
+      const cfg = await sb.from('formularios_reclutamiento_config').upsert({
+        formulario_id: formularioId,
+        supervisor_id: b.supervisorId || null,
+        ceo_id: b.ceoId || null,
+        salario_referencia: b.salarioReferencia.trim() || null,
+        preguntas_tecnicas: b.preguntasTecnicas.map((p) => p.trim()).filter(Boolean).slice(0, 6),
+        actualizado_en: new Date().toISOString(),
+      })
+      fallo(cfg.error)
+      return formularioId
     },
 
     async cambiarEstadoFormulario(id, estado) {
@@ -386,38 +449,15 @@ export function crearSupabaseApi(): Api {
     },
 
     async listarPostulaciones(formularioId) {
-      const { data, error } = await sb.from('postulaciones').select('*')
+      const { data, error } = await sb.from('postulaciones')
+        .select('*, postulacion_evaluaciones(*)')
         .eq('formulario_id', formularioId).order('creada_en', { ascending: false })
       fallo(error)
       const filas = (data ?? []) as Fila[]
       const rutas = filas.flatMap((f) =>
         Object.values((f.archivos ?? {}) as Record<string, { ruta: string }>).map((a) => a.ruta))
-      // Enlaces temporales (5 min): uno para ver y otro para descargar, en dos llamadas en bloque.
-      const urls = new Map<string, { ver: string; descarga: string }>()
-      if (rutas.length > 0) {
-        const bucket = sb.storage.from('postulaciones')
-        const [ver, descarga] = await Promise.all([
-          bucket.createSignedUrls(rutas, 300),
-          bucket.createSignedUrls(rutas, 300, { download: true }),
-        ])
-        for (const v of ver.data ?? []) {
-          if (v.path && v.signedUrl) urls.set(v.path, { ver: v.signedUrl, descarga: v.signedUrl })
-        }
-        for (const d of descarga.data ?? []) {
-          const previo = d.path ? urls.get(d.path) : undefined
-          if (previo && d.signedUrl) previo.descarga = d.signedUrl
-        }
-      }
-      return filas.map((f): Postulacion => {
-        const base = camel<Postulacion>(f)
-        const guardados = (f.archivos ?? {}) as Record<string, { ruta: string; nombre: string }>
-        return {
-          ...base,
-          archivos: Object.fromEntries(Object.entries(guardados).map(([preguntaId, a]) => [
-            preguntaId, { nombre: a.nombre, ver: urls.get(a.ruta)?.ver ?? '', descarga: urls.get(a.ruta)?.descarga ?? '' },
-          ])),
-        }
-      })
+      const urls = await firmarRutas('postulaciones', rutas)
+      return ordenarPostulacionesPorCalidad(filas.map((f) => aPostulacion(f, urls)))
     },
 
     async invitarEntrevista(id) {
@@ -428,6 +468,73 @@ export function crearSupabaseApi(): Api {
     async actualizarPostulacion(id, estado, notas) {
       const { error } = await sb.from('postulaciones').update({ estado, notas: notas.trim() || null }).eq('id', id)
       fallo(error)
+    },
+
+    async asignarEntrevistadores(postulacionId, tecnicoId, ceoId) {
+      const { error } = await sb.from('postulaciones').update({
+        entrevistador_tecnico_id: tecnicoId || null,
+        entrevistador_ceo_id: ceoId || null,
+      }).eq('id', postulacionId)
+      fallo(error)
+    },
+
+    async guardarEvaluacion(postulacionId, ev: BorradorEvaluacion) {
+      const { error } = await sb.rpc('guardar_evaluacion_postulacion', {
+        p_postulacion_id: postulacionId,
+        p_fase: ev.fase,
+        p_respuestas: ev.respuestas,
+        p_puntajes: ev.puntajes,
+        p_avanza: ev.avanza,
+        p_comentarios: ev.comentarios.trim() || null,
+        p_avanzar_estado: ev.avanzarEstado ?? true,
+      })
+      fallo(error)
+    },
+
+    async registrarCorreoReclutamiento(postulacionId, tipo, motivoDescarte) {
+      const { error } = await sb.rpc('registrar_correo_reclutamiento', {
+        p_postulacion_id: postulacionId,
+        p_tipo: tipo,
+        p_motivo_descarte: motivoDescarte?.trim() || null,
+      })
+      fallo(error)
+    },
+
+    async actualizarOnboarding(postulacionId, checklist) {
+      const { error } = await sb.from('postulaciones')
+        .update({ onboarding_checklist: checklist }).eq('id', postulacionId)
+      fallo(error)
+    },
+
+    async misEntrevistasAsignadas(): Promise<EntrevistaAsignada[]> {
+      const yo = await miId()
+      const { data, error } = await sb.from('postulaciones')
+        .select('*, postulacion_evaluaciones(*), formularios_reclutamiento(id, titulo, cargo, tipo, modalidad, preguntas, formularios_reclutamiento_config(*))')
+        .or(`entrevistador_tecnico_id.eq.${yo},entrevistador_ceo_id.eq.${yo}`)
+        .not('estado', 'in', '(descartada,contratada)')
+      fallo(error)
+      const filas = (data ?? []) as Fila[]
+      const rutas = filas.flatMap((f) =>
+        Object.values((f.archivos ?? {}) as Record<string, { ruta: string }>).map((a) => a.ruta))
+      const urls = await firmarRutas('postulaciones', rutas)
+      const resultado: EntrevistaAsignada[] = []
+      for (const f of filas) {
+        const post = aPostulacion(f, urls)
+        const formFila = f.formularios_reclutamiento as Fila | null
+        if (!formFila) continue
+        const form = aFormulario(formFila)
+        const resumenForm = {
+          id: form.id, titulo: form.titulo, cargo: form.cargo, tipo: form.tipo, modalidad: form.modalidad,
+          preguntas: form.preguntas, preguntasTecnicas: form.preguntasTecnicas, salarioReferencia: form.salarioReferencia,
+        }
+        if (post.entrevistadorTecnicoId === yo && (post.estado === 'entrevista_tecnica' || Boolean(post.evaluaciones.tecnica))) {
+          resultado.push({ postulacion: post, formulario: resumenForm, faseAsignada: 'tecnica', yaEvaluada: Boolean(post.evaluaciones.tecnica) })
+        }
+        if (post.entrevistadorCeoId === yo && (post.estado === 'entrevista_ceo' || post.estado === 'oferta' || Boolean(post.evaluaciones.ceo))) {
+          resultado.push({ postulacion: post, formulario: resumenForm, faseAsignada: 'ceo', yaEvaluada: Boolean(post.evaluaciones.ceo) })
+        }
+      }
+      return resultado.sort((a, b) => Number(a.yaEvaluada) - Number(b.yaEvaluada) || (b.postulacion.puntajePromedio ?? -1) - (a.postulacion.puntajePromedio ?? -1))
     },
 
     async misPagos() {

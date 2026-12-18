@@ -4,13 +4,16 @@ import {
   grupoDeCampo, valorActual,
 } from './campos'
 import { aFecha, contarHabiles, hoyISO, sumarDias, validarSolicitud } from './vacaciones'
-import { esVisible, preguntasPorDefecto, respuestasVisibles, slugDe, validarPostulacion } from './reclutamiento'
+import {
+  calcularPromedioBloques, calcularPromedioGlobal, esVisible, ordenarPostulacionesPorCalidad,
+  preguntasPorDefecto, respuestasVisibles, slugDe, validarPostulacion,
+} from './reclutamiento'
 import { VERSION_PRIVACIDAD } from './privacidad'
 import { errorDeArchivoPago, errorDePago, mesAnterior, periodoActual } from './pagos'
 import type {
-  BorradorPago, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado, FichaAdmin,
-  FichaCompleta, Financieros, FormularioReclutamiento, Pago, Postulacion, Preferencias, Solicitud,
-  SolicitudVacaciones,
+  BorradorEvaluacion, BorradorPago, Compensacion, DatosAlta, DatosPrimerIngreso, Empleado,
+  EntrevistaAsignada, EvaluacionEntrevista, FaseEntrevista, FichaAdmin, FichaCompleta, Financieros,
+  FormularioReclutamiento, Pago, Postulacion, Preferencias, Solicitud, SolicitudVacaciones,
 } from '../types'
 
 // En el estado se guardan solo los nombres de archivo; el contenido va aparte (ver "archivos").
@@ -36,7 +39,7 @@ interface Estado {
 }
 
 // Al cambiar la forma de los datos de demostración se sube la versión y se siembran de nuevo.
-const CLAVE_ESTADO = 'valu-demo-estado-v7'
+const CLAVE_ESTADO = 'valu-demo-estado-v8'
 const CLAVE_SESION = 'valu-demo-sesion'
 // Archivos de la demostración: clave "{id}:cedula", "{id}:rif" o "{id}:foto".
 // Se guardan como data URL en el navegador para que sobrevivan al recargar la página.
@@ -72,23 +75,92 @@ function reclutamientoDemo(): Pick<Estado, 'formularios' | 'postulaciones'> {
     {
       id: 'demo-form-1', slug: 'disenador-grafico-demo', titulo: 'Buscamos Diseñador/a Gráfico/a',
       cargo: 'Diseñador/a gráfico/a', tipo: 'equipo_interno', modalidad: 'tiempo_completo',
-      estado: 'publicado', enlaceAgenda: 'https://calendly.com/', preguntas: preguntasPorDefecto(),
-      creadoEn: ahora, totalPostulaciones: 0,
+      estado: 'publicado', enlaceAgenda: 'https://calendar.google.com/calendar/appointments/schedules/demo',
+      preguntas: preguntasPorDefecto(), creadoEn: ahora, totalPostulaciones: 0,
+      supervisorId: 'demo-3', ceoId: 'demo-1',
+      salarioReferencia: 'USD 800 – 1.000 mensuales (40 h/sem, 100% remoto)',
+      preguntasTecnicas: [
+        'Muéstranos un caso real de identidad visual que hayas diseñado desde cero y explica tus decisiones.',
+        '¿Cómo organizas componentes y librerías reutilizables en Figma para campañas rápidas?',
+        'Si recibes feedback contradictorio del equipo con una entrega urgente, ¿cómo lo resuelves?',
+      ],
     },
     {
       id: 'demo-form-2', slug: 'profesores-ingles-demo', titulo: 'Profesores de inglés',
       cargo: 'Profesor/a de inglés', tipo: 'profesor', modalidad: 'medio_tiempo',
       estado: 'borrador', enlaceAgenda: '', preguntas: preguntasPorDefecto(),
       creadoEn: ahora, totalPostulaciones: 0,
+      supervisorId: 'demo-3', ceoId: 'demo-1',
+      salarioReferencia: 'USD 4 por hora de clase (10-15 h/sem, semipresencial)',
+      preguntasTecnicas: [
+        'Diseña una dinámica de 5 minutos para explicar un tema financiero a estudiantes de bachillerato.',
+        '¿Cómo manejas un grupo disperso o poco participativo en el aula?',
+      ],
     },
   ]
   const base = {
     formularioId: 'demo-form-1', archivos: {}, notas: '', creadaEn: ahora, invitadaEn: '',
+    entrevistadorTecnicoId: 'demo-3', entrevistadorCeoId: 'demo-1',
+    puntajePromedio: null as number | null, ofertaEnviadaEn: '', motivoDescarte: '',
+    onboardingChecklist: {} as Record<string, boolean>,
+    evaluaciones: {} as Partial<Record<FaseEntrevista, EvaluacionEntrevista>>,
     aceptoPrivacidadEn: ahora, versionPrivacidad: VERSION_PRIVACIDAD,
+  }
+  const evalThCamila: EvaluacionEntrevista = {
+    fase: 'th', evaluadorId: 'demo-1', evaluadorNombre: 'Admin Demo',
+    respuestas: {
+      b_postulacion: 'Aplica a Diseñadora Gráfica; se enteró por recomendación de Elena Prueba.',
+      b_conoce_valu: 'Conoce FEME y el enfoque de educación financiera para colegios.',
+      ss_iniciativa: 'Rediseñó el sistema de plantillas de redes en su empleo anterior y redujo los tiempos de entrega a la mitad.',
+      op_salario: 'Expectativa de USD 900; cómoda con el rango ofrecido de USD 800-1.000.',
+      op_horario: 'Disponibilidad inmediata, horario completo remoto.',
+    },
+    puntajes: { basicas: 5, cv: 4, soft_skills: 5, operativas: 4 },
+    promedio: 4.5, avanza: true,
+    comentarios: 'Muy buena comunicación, investigó Val-u antes de la reunión y tiene portafolio sólido.',
+    actualizadaEn: ahora,
+  }
+  const evalTecValentina: EvaluacionEntrevista = {
+    fase: 'tecnica', evaluadorId: 'demo-3', evaluadorNombre: 'Marco Ejemplo',
+    respuestas: {
+      tec_1: 'Excelente criterio visual y dominio de tipografía y contraste.',
+      tec_2: 'Maneja Auto Layout y tokens en Figma con soltura.',
+      tec_simulacro: 'Propuso mejoras concretas a una pieza de FEME en 15 minutos.',
+    },
+    puntajes: { dominio_tecnico: 5, resolucion_practica: 5, comunicacion_equipo: 4 },
+    promedio: 4.67, avanza: true,
+    comentarios: 'Perfil senior y resolutivo; lista para conversar con la CEO.',
+    actualizadaEn: ahora,
+  }
+  const evalThValentina: EvaluacionEntrevista = {
+    fase: 'th', evaluadorId: 'demo-1', evaluadorNombre: 'Admin Demo',
+    respuestas: {
+      b_conoce_valu: 'Siguió el proyecto en Instagram y YouTube antes de postular.',
+      op_salario: 'Expectativa USD 950 mensuales, alineada con el presupuesto.',
+    },
+    puntajes: { basicas: 5, cv: 5, soft_skills: 5, operativas: 5 },
+    promedio: 5, avanza: true,
+    comentarios: 'Destacó en todas las preguntas de soft skills.',
+    actualizadaEn: ahora,
   }
   const postulaciones: PostulacionGuardada[] = [
     {
-      ...base, id: 'demo-post-1', nombre: 'Camila Rojas', correo: 'camila.rojas@correo.demo', estado: 'nueva',
+      ...base, id: 'demo-post-3', nombre: 'Valentina Morales', correo: 'valentina.morales@correo.demo',
+      estado: 'entrevista_ceo', invitadaEn: ahora, puntajePromedio: 4.84,
+      evaluaciones: { th: evalThValentina, tecnica: evalTecValentina },
+      respuestas: {
+        correo: 'valentina.morales@correo.demo', nombre: 'Valentina Morales',
+        hab_tecnicas: 'Figma, Illustrator, Motion Graphics, Branding',
+        hab_interpersonales: 'Proactividad, Comunicación asertiva, Trabajo en equipo',
+        telefono: '+58 414 555 0303', recomendado: 'no', ciudad: 'Caracas',
+        computadora: 'si', tiene_telefono: 'si', internet: 'Fibra óptica',
+        expectativa: '950', expectativa__periodo: 'mensual',
+      },
+    },
+    {
+      ...base, id: 'demo-post-1', nombre: 'Camila Rojas', correo: 'camila.rojas@correo.demo',
+      estado: 'entrevista_tecnica', invitadaEn: ahora, puntajePromedio: 4.5,
+      evaluaciones: { th: evalThCamila },
       respuestas: {
         correo: 'camila.rojas@correo.demo', nombre: 'Camila Rojas', hab_tecnicas: 'Figma, Illustrator, Photoshop',
         hab_interpersonales: 'Comunicación, Trabajo en equipo', telefono: '+58 414 555 0101', recomendado: 'si',
@@ -97,11 +169,11 @@ function reclutamientoDemo(): Pick<Estado, 'formularios' | 'postulaciones'> {
       },
     },
     {
-      ...base, id: 'demo-post-2', nombre: 'Diego Fernández', correo: 'diego.fernandez@correo.demo', estado: 'en_proceso',
+      ...base, id: 'demo-post-2', nombre: 'Diego Fernández', correo: 'diego.fernandez@correo.demo', estado: 'nueva',
       respuestas: {
         correo: 'diego.fernandez@correo.demo', nombre: 'Diego Fernández', hab_tecnicas: 'Photoshop, After Effects',
         hab_interpersonales: 'Liderazgo', telefono: '+58 412 555 0202', recomendado: 'no', ciudad: 'Maracaibo',
-        computadora: 'no', tiene_telefono: 'si', internet: 'Fibra aérea', expectativa: '700', expectativa__periodo: 'hora',
+        computadora: 'no', tiene_telefono: 'si', internet: 'Fibra aérea', expectativa: '12', expectativa__periodo: 'hora',
       },
     },
   ]
@@ -480,7 +552,9 @@ export function crearDemoApi(): Api {
       e.postulaciones.push({
         id, formularioId: f.id, nombre: limpias.nombre ?? '', correo: limpias.correo ?? '',
         respuestas: limpias, archivos: nombres, estado: 'nueva', notas: '', creadaEn: new Date().toISOString(),
-        invitadaEn: '', aceptoPrivacidadEn: new Date().toISOString(), versionPrivacidad,
+        invitadaEn: '', entrevistadorTecnicoId: f.supervisorId ?? '', entrevistadorCeoId: f.ceoId ?? '',
+        puntajePromedio: null, ofertaEnviadaEn: '', motivoDescarte: '', onboardingChecklist: {},
+        evaluaciones: {}, aceptoPrivacidadEn: new Date().toISOString(), versionPrivacidad,
       })
       guardar(e)
     },
@@ -505,6 +579,9 @@ export function crearDemoApi(): Api {
       const campos = {
         titulo: b.titulo.trim(), cargo: b.cargo.trim(), tipo: b.tipo, modalidad: b.modalidad,
         enlaceAgenda: b.enlaceAgenda.trim(), preguntas: b.preguntas,
+        supervisorId: b.supervisorId ?? '', ceoId: b.ceoId ?? '',
+        salarioReferencia: (b.salarioReferencia ?? '').trim(),
+        preguntasTecnicas: (b.preguntasTecnicas ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 6),
       }
       if (b.id) {
         const f = e.formularios.find((x) => x.id === b.id)
@@ -534,16 +611,16 @@ export function crearDemoApi(): Api {
     async listarPostulaciones(formularioId) {
       const e = leer()
       exigirAdmin(e)
-      return e.postulaciones
+      const lista = e.postulaciones
         .filter((p) => p.formularioId === formularioId)
-        .sort((a, b) => b.creadaEn.localeCompare(a.creadaEn))
-        .map((p) => ({
+        .map((p): Postulacion => ({
           ...p,
           archivos: Object.fromEntries(Object.entries(p.archivos).map(([preguntaId, nombre]) => {
             const url = archivos.get(`post:${p.id}:${preguntaId}`) ?? ''
             return [preguntaId, { nombre, ver: url, descarga: url }]
           })),
         }))
+      return ordenarPostulacionesPorCalidad(lista)
     },
 
     async invitarEntrevista(id) {
@@ -554,7 +631,7 @@ export function crearDemoApi(): Api {
       const f = e.formularios.find((x) => x.id === p.formularioId)
       if (!f?.enlaceAgenda) throw new Error('Este formulario no tiene enlace de agenda. Agrégalo al editar el formulario.')
       p.invitadaEn = new Date().toISOString()
-      if (p.estado === 'nueva' || p.estado === 'en_proceso') p.estado = 'entrevista'
+      if (p.estado === 'nueva') p.estado = 'entrevista_th'
       guardar(e)
     },
 
@@ -566,6 +643,108 @@ export function crearDemoApi(): Api {
       p.estado = estado
       p.notas = notas
       guardar(e)
+    },
+
+    async asignarEntrevistadores(postulacionId, tecnicoId, ceoId) {
+      const e = leer()
+      exigirAdmin(e)
+      const p = e.postulaciones.find((x) => x.id === postulacionId)
+      if (!p) throw new Error('Postulación no encontrada')
+      p.entrevistadorTecnicoId = tecnicoId
+      p.entrevistadorCeoId = ceoId
+      guardar(e)
+    },
+
+    async guardarEvaluacion(postulacionId, ev: BorradorEvaluacion) {
+      const e = leer()
+      const yo = buscar(e, usuarioId()).empleado
+      if (!yo.activo) throw new Error('Tu acceso está desactivado')
+      const p = e.postulaciones.find((x) => x.id === postulacionId)
+      if (!p) throw new Error('Postulación no encontrada')
+      const esAdmin = yo.rol === 'admin'
+      if (ev.fase === 'th' && !esAdmin) throw new Error('Solo administradores pueden registrar la entrevista de Talento Humano')
+      if (ev.fase === 'tecnica' && !esAdmin && p.entrevistadorTecnicoId !== yo.id) throw new Error('No estás asignado a esta entrevista técnica')
+      if (ev.fase === 'ceo' && !esAdmin && p.entrevistadorCeoId !== yo.id) throw new Error('No estás asignado a esta entrevista final')
+      const promedio = calcularPromedioBloques(ev.puntajes)
+      if (!promedio) throw new Error('Asigna al menos una calificación de 1 a 5 estrellas')
+      p.evaluaciones = {
+        ...p.evaluaciones,
+        [ev.fase]: {
+          fase: ev.fase, evaluadorId: yo.id, evaluadorNombre: `${yo.nombres} ${yo.apellidos}`.trim(),
+          respuestas: ev.respuestas, puntajes: ev.puntajes, promedio,
+          avanza: ev.avanza, comentarios: ev.comentarios.trim(), actualizadaEn: new Date().toISOString(),
+        },
+      }
+      p.puntajePromedio = calcularPromedioGlobal(p.evaluaciones)
+      if ((ev.avanzarEstado ?? true) && p.estado !== 'contratada' && p.estado !== 'descartada') {
+        if (ev.avanza === false) p.estado = 'descartada'
+        else if (ev.fase === 'th') p.estado = ev.avanza === true ? 'entrevista_tecnica' : 'entrevista_th'
+        else if (ev.fase === 'tecnica') p.estado = ev.avanza === true ? 'entrevista_ceo' : 'entrevista_tecnica'
+        else if (ev.fase === 'ceo') p.estado = ev.avanza === true ? 'oferta' : 'entrevista_ceo'
+      }
+      guardar(e)
+    },
+
+    async registrarCorreoReclutamiento(postulacionId, tipo, motivoDescarte) {
+      const e = leer()
+      exigirAdmin(e)
+      const p = e.postulaciones.find((x) => x.id === postulacionId)
+      if (!p) throw new Error('Postulación no encontrada')
+      const ahora = new Date().toISOString()
+      if (tipo === 'invitacion_th') {
+        p.invitadaEn = ahora
+        if (p.estado === 'nueva') p.estado = 'entrevista_th'
+      } else if (tipo === 'invitacion_tecnica') {
+        if (p.estado === 'nueva' || p.estado === 'entrevista_th') p.estado = 'entrevista_tecnica'
+      } else if (tipo === 'invitacion_ceo') {
+        if (p.estado === 'nueva' || p.estado === 'entrevista_th' || p.estado === 'entrevista_tecnica') p.estado = 'entrevista_ceo'
+      } else if (tipo === 'oferta_reunion' || tipo === 'oferta_propuesta') {
+        p.ofertaEnviadaEn = ahora
+        if (p.estado !== 'contratada') p.estado = 'oferta'
+      } else if (tipo === 'rechazo') {
+        p.estado = 'descartada'
+        p.motivoDescarte = (motivoDescarte ?? '').trim()
+      }
+      guardar(e)
+    },
+
+    async actualizarOnboarding(postulacionId, checklist) {
+      const e = leer()
+      exigirAdmin(e)
+      const p = e.postulaciones.find((x) => x.id === postulacionId)
+      if (!p) throw new Error('Postulación no encontrada')
+      p.onboardingChecklist = checklist
+      guardar(e)
+    },
+
+    async misEntrevistasAsignadas(): Promise<EntrevistaAsignada[]> {
+      const e = leer()
+      const yo = buscar(e, usuarioId()).empleado
+      if (!yo.activo) return []
+      const resultado: EntrevistaAsignada[] = []
+      for (const p of e.postulaciones) {
+        if (p.estado === 'descartada' || p.estado === 'contratada') continue
+        const f = e.formularios.find((x) => x.id === p.formularioId)
+        if (!f) continue
+        const post: Postulacion = {
+          ...p,
+          archivos: Object.fromEntries(Object.entries(p.archivos).map(([preguntaId, nombre]) => {
+            const url = archivos.get(`post:${p.id}:${preguntaId}`) ?? ''
+            return [preguntaId, { nombre, ver: url, descarga: url }]
+          })),
+        }
+        const form = {
+          id: f.id, titulo: f.titulo, cargo: f.cargo, tipo: f.tipo, modalidad: f.modalidad,
+          preguntas: f.preguntas, preguntasTecnicas: f.preguntasTecnicas ?? [], salarioReferencia: f.salarioReferencia ?? '',
+        }
+        if (p.entrevistadorTecnicoId === yo.id && (p.estado === 'entrevista_tecnica' || Boolean(p.evaluaciones?.tecnica))) {
+          resultado.push({ postulacion: post, formulario: form, faseAsignada: 'tecnica', yaEvaluada: Boolean(p.evaluaciones?.tecnica) })
+        }
+        if (p.entrevistadorCeoId === yo.id && (p.estado === 'entrevista_ceo' || p.estado === 'oferta' || Boolean(p.evaluaciones?.ceo))) {
+          resultado.push({ postulacion: post, formulario: form, faseAsignada: 'ceo', yaEvaluada: Boolean(p.evaluaciones?.ceo) })
+        }
+      }
+      return resultado.sort((a, b) => Number(a.yaEvaluada) - Number(b.yaEvaluada) || (b.postulacion.puntajePromedio ?? -1) - (a.postulacion.puntajePromedio ?? -1))
     },
 
     async misPagos() {
@@ -724,7 +903,7 @@ export function crearDemoApi(): Api {
           id: crypto.randomUUID(), rol: d.rol, activo: true, nombres: d.nombres,
           apellidos: d.apellidos, ci: '', rif: '', fechaNacimiento: '', fechaIngreso: d.fechaIngreso,
           correoPersonal: '', correoCorporativo: correo, telefono: '', pais: '', ciudad: '',
-          cargo: d.cargo, perfilCompleto: false, supervisorId: '',
+          cargo: d.cargo, perfilCompleto: false, supervisorId: d.supervisorId ?? '',
         },
         financieros: { ...FINANCIEROS_VACIOS },
         preferencias: { ...PREFERENCIAS_VACIAS },

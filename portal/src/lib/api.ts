@@ -1,7 +1,8 @@
 import type {
-  BorradorFormulario, BorradorPago, Compensacion, DatosParaPagar, Pago, DatosAlta, DatosPrimerIngreso, Empleado, EstadoFormulario,
-  EstadoPostulacion, FichaAdmin, FichaCompleta, FormularioReclutamiento, MiembroEquipo, Postulacion,
-  Preferencias, Respuestas, Solicitud, SolicitudVacaciones,
+  BorradorEvaluacion, BorradorFormulario, BorradorPago, Compensacion, DatosParaPagar, Pago, DatosAlta,
+  DatosPrimerIngreso, Empleado, EntrevistaAsignada, EstadoFormulario, EstadoPostulacion, FichaAdmin,
+  FichaCompleta, FormularioReclutamiento, MiembroEquipo, Postulacion, Preferencias, Respuestas,
+  Solicitud, SolicitudVacaciones, TipoCorreoReclutamiento,
 } from '../types'
 
 export type CambiosEmpleado = Partial<
@@ -49,6 +50,12 @@ export interface Api {
   actualizarPostulacion(id: string, estado: EstadoPostulacion, notas: string): Promise<void>
   // Envía al candidato el enlace de Google Calendar del formulario para que elija día y hora.
   invitarEntrevista(postulacionId: string): Promise<void>
+  asignarEntrevistadores(postulacionId: string, tecnicoId: string, ceoId: string): Promise<void>
+  guardarEvaluacion(postulacionId: string, evaluacion: BorradorEvaluacion): Promise<void>
+  registrarCorreoReclutamiento(postulacionId: string, tipo: TipoCorreoReclutamiento, motivoDescarte?: string): Promise<void>
+  actualizarOnboarding(postulacionId: string, checklist: Record<string, boolean>): Promise<void>
+  // Entrevistas asignadas al usuario actual (Jefe Directo Fase 2 o CEO Fase 3).
+  misEntrevistasAsignadas(): Promise<EntrevistaAsignada[]>
 
   // Pagos: cada persona ve los suyos (solo los ya pagados)
   misPagos(): Promise<Pago[]>

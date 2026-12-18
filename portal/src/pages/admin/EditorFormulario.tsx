@@ -8,7 +8,10 @@ import {
   MODALIDADES, PREGUNTAS_FIJAS, TIPOS_FORMULARIO, TIPOS_PREGUNTA, enlaceValido, etiquetaDe,
   preguntasPorDefecto,
 } from '../../lib/reclutamiento'
-import type { FormularioReclutamiento, Modalidad, Pregunta, Respuestas, TipoFormulario, TipoPregunta } from '../../types'
+import { nombreCompleto } from '../../lib/utiles'
+import type {
+  Empleado, FormularioReclutamiento, Modalidad, Pregunta, Respuestas, TipoFormulario, TipoPregunta,
+} from '../../types'
 
 export default function EditorFormulario() {
   const { id } = useParams()
@@ -21,6 +24,12 @@ export default function EditorFormulario() {
   const [tipo, setTipo] = useState<TipoFormulario>('equipo_interno')
   const [modalidad, setModalidad] = useState<Modalidad>('tiempo_completo')
   const [enlaceAgenda, setEnlaceAgenda] = useState('')
+  const [supervisorId, setSupervisorId] = useState('')
+  const [ceoId, setCeoId] = useState('')
+  const [salarioReferencia, setSalarioReferencia] = useState('')
+  const [preguntasTecnicas, setPreguntasTecnicas] = useState<string[]>([])
+  const [nuevaTecnica, setNuevaTecnica] = useState('')
+  const [empleados, setEmpleados] = useState<Empleado[]>([])
   const [preguntas, setPreguntas] = useState<Pregunta[]>(preguntasPorDefecto)
   const [nuevaEtiqueta, setNuevaEtiqueta] = useState('')
   const [nuevoTipo, setNuevoTipo] = useState<TipoPregunta>('texto')
@@ -30,10 +39,16 @@ export default function EditorFormulario() {
   const [guardando, setGuardando] = useState(false)
 
   useEffect(() => {
+    api.listarEmpleados().then((lista) => setEmpleados(lista.filter((e) => e.activo))).catch(() => setEmpleados([]))
+  }, [api])
+
+  useEffect(() => {
     if (!id) return
     api.obtenerFormulario(id).then((f) => {
       setExistente(f); setTitulo(f.titulo); setCargo(f.cargo); setTipo(f.tipo)
       setModalidad(f.modalidad); setEnlaceAgenda(f.enlaceAgenda); setPreguntas(f.preguntas)
+      setSupervisorId(f.supervisorId ?? ''); setCeoId(f.ceoId ?? '')
+      setSalarioReferencia(f.salarioReferencia ?? ''); setPreguntasTecnicas(f.preguntasTecnicas ?? [])
     }).catch((e: Error) => setError(e.message)).finally(() => setCargando(false))
   }, [api, id])
 
@@ -72,6 +87,7 @@ export default function EditorFormulario() {
     try {
       const guardado = await api.guardarFormulario({
         id, titulo, cargo, tipo, modalidad, enlaceAgenda,
+        supervisorId, ceoId, salarioReferencia, preguntasTecnicas,
         preguntas: preguntas.map((p) => ({ ...p, etiqueta: p.etiqueta.trim(), opciones: p.opciones?.map((o) => o.trim()).filter(Boolean) })),
       })
       if (publicar) await api.cambiarEstadoFormulario(guardado, 'publicado')
@@ -120,6 +136,70 @@ export default function EditorFormulario() {
               No se muestra al terminar el formulario. Cuando te interese el perfil de una persona, un botón en su
               postulación le envía este enlace para que elija día y hora. Configura las citas disponibles en Google Calendar.
             </div>
+          </div>
+        </div>
+
+        <div className="tarjeta">
+          <h2>Entrevistadores y configuración interna</h2>
+          <p className="suave">Estos datos son internos del equipo de selección y nunca se muestran en el formulario público.</p>
+          <div className="rejilla-2">
+            <div className="campo">
+              <label htmlFor="sup-vacante">Jefe directo / Entrevistador técnico (Fase 2)</label>
+              <select id="sup-vacante" value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)}>
+                <option value="">Sin asignar todavía</option>
+                {empleados.map((e) => <option key={e.id} value={e.id}>{nombreCompleto(e)} — {e.cargo}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label htmlFor="ceo-vacante">CEO / Entrevistador final (Fase 3)</label>
+              <select id="ceo-vacante" value={ceoId} onChange={(e) => setCeoId(e.target.value)}>
+                <option value="">Sin asignar todavía</option>
+                {empleados.map((e) => <option key={e.id} value={e.id}>{nombreCompleto(e)} — {e.cargo}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="campo">
+            <label htmlFor="sal-ref">Salario de referencia del rol (solo visible en Fase 1)</label>
+            <input id="sal-ref" maxLength={300} value={salarioReferencia}
+              placeholder="Ej.: USD 800 – 1.000 mensuales (40 h/sem, remoto)"
+              onChange={(e) => setSalarioReferencia(e.target.value)} />
+            <div className="ayuda">Aparece como recordatorio en la entrevista de Talento Humano para filtrar expectativas temprano.</div>
+          </div>
+          <div className="campo" style={{ marginBottom: 0 }}>
+            <label htmlFor="nueva-tec">Preguntas técnicas para el Jefe Directo en Fase 2 (máximo 6, según el manual)</label>
+            {preguntasTecnicas.map((pt, idx) => (
+              <div className="acciones" key={idx} style={{ marginBottom: 6, flexWrap: 'nowrap' }}>
+                <input value={pt} aria-label={`Pregunta técnica ${idx + 1}`}
+                  onChange={(e) => setPreguntasTecnicas(preguntasTecnicas.map((x, j) => (j === idx ? e.target.value : x)))} />
+                <button type="button" className="boton-icono peligro" aria-label={`Quitar pregunta técnica ${idx + 1}`}
+                  onClick={() => setPreguntasTecnicas(preguntasTecnicas.filter((_, j) => j !== idx))}>
+                  <IconoBasura />
+                </button>
+              </div>
+            ))}
+            {preguntasTecnicas.length < 6 && (
+              <div className="acciones" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
+                <input id="nueva-tec" value={nuevaTecnica} placeholder="Escribe una pregunta técnica o de prueba práctica…"
+                  onChange={(e) => setNuevaTecnica(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      if (nuevaTecnica.trim()) {
+                        setPreguntasTecnicas([...preguntasTecnicas, nuevaTecnica.trim()])
+                        setNuevaTecnica('')
+                      }
+                    }
+                  }} />
+                <button type="button" className="secundario chico" disabled={!nuevaTecnica.trim()}
+                  onClick={() => {
+                    if (!nuevaTecnica.trim()) return
+                    setPreguntasTecnicas([...preguntasTecnicas, nuevaTecnica.trim()])
+                    setNuevaTecnica('')
+                  }}>
+                  Agregar
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

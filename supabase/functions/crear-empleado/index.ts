@@ -50,9 +50,11 @@ Deno.serve(async (req) => {
     return responder({ error: 'No se pudo invitar a esa dirección. Revisa que el correo sea válido y que no esté ya registrado.' })
   }
 
+  const supervisorId = typeof d.supervisorId === 'string' && /^[0-9a-f-]{36}$/i.test(d.supervisorId) ? d.supervisorId : null
   const { error: errFicha } = await admin.from('empleados').insert({
     id: invitado.user.id, rol, nombres: d.nombres, apellidos: d.apellidos,
     correo_corporativo: correo, cargo: d.cargo, fecha_ingreso: d.fechaIngreso,
+    supervisor_id: supervisorId,
   })
   if (errFicha) {
     console.error('insert empleados falló', errFicha)

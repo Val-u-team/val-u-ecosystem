@@ -43,7 +43,22 @@ export interface SolicitudVacaciones {
 export type TipoFormulario = 'equipo_interno' | 'profesor' | 'honorarios'
 export type Modalidad = 'tiempo_completo' | 'medio_tiempo' | 'proyecto'
 export type EstadoFormulario = 'borrador' | 'publicado' | 'cerrado'
-export type EstadoPostulacion = 'nueva' | 'en_proceso' | 'entrevista' | 'descartada' | 'contratada'
+export type EstadoPostulacion =
+  | 'nueva'
+  | 'entrevista_th'
+  | 'entrevista_tecnica'
+  | 'entrevista_ceo'
+  | 'oferta'
+  | 'contratada'
+  | 'descartada'
+export type FaseEntrevista = 'th' | 'tecnica' | 'ceo'
+export type TipoCorreoReclutamiento =
+  | 'invitacion_th'
+  | 'invitacion_tecnica'
+  | 'invitacion_ceo'
+  | 'oferta_reunion'
+  | 'oferta_propuesta'
+  | 'rechazo'
 export type TipoPregunta =
   | 'texto' | 'texto_largo' | 'correo' | 'telefono' | 'numero'
   | 'etiquetas' | 'si_no' | 'opciones' | 'archivo' | 'imagen'
@@ -80,16 +95,44 @@ export interface FormularioReclutamiento {
   preguntas: Pregunta[]
   creadoEn: string
   totalPostulaciones: number
+  // Configuración interna de entrevistas (nunca visible en el formulario público).
+  supervisorId: string
+  ceoId: string
+  salarioReferencia: string
+  preguntasTecnicas: string[]
 }
 
 export type BorradorFormulario = Pick<
-  FormularioReclutamiento, 'titulo' | 'cargo' | 'tipo' | 'modalidad' | 'enlaceAgenda' | 'preguntas'
+  FormularioReclutamiento,
+  'titulo' | 'cargo' | 'tipo' | 'modalidad' | 'enlaceAgenda' | 'preguntas'
+  | 'supervisorId' | 'ceoId' | 'salarioReferencia' | 'preguntasTecnicas'
 > & { id?: string }
 
 export interface ArchivoPostulacion {
   nombre: string
   ver: string
   descarga: string
+}
+
+export interface EvaluacionEntrevista {
+  fase: FaseEntrevista
+  evaluadorId: string
+  evaluadorNombre: string
+  respuestas: Record<string, string>
+  puntajes: Record<string, number>
+  promedio: number
+  avanza: boolean | null
+  comentarios: string
+  actualizadaEn: string
+}
+
+export interface BorradorEvaluacion {
+  fase: FaseEntrevista
+  respuestas: Record<string, string>
+  puntajes: Record<string, number>
+  avanza: boolean | null
+  comentarios: string
+  avanzarEstado?: boolean
 }
 
 export interface Postulacion {
@@ -104,9 +147,26 @@ export interface Postulacion {
   creadaEn: string
   // Cuándo se le envió la invitación a entrevista (vacío si aún no).
   invitadaEn: string
+  entrevistadorTecnicoId: string
+  entrevistadorCeoId: string
+  puntajePromedio: number | null
+  ofertaEnviadaEn: string
+  motivoDescarte: string
+  onboardingChecklist: Record<string, boolean>
+  evaluaciones: Partial<Record<FaseEntrevista, EvaluacionEntrevista>>
   // Constancia de que aceptó la política de privacidad: cuándo y qué versión.
   aceptoPrivacidadEn: string
   versionPrivacidad: string
+}
+
+export interface EntrevistaAsignada {
+  postulacion: Postulacion
+  formulario: Pick<
+    FormularioReclutamiento,
+    'id' | 'titulo' | 'cargo' | 'tipo' | 'modalidad' | 'preguntas' | 'preguntasTecnicas' | 'salarioReferencia'
+  >
+  faseAsignada: 'tecnica' | 'ceo'
+  yaEvaluada: boolean
 }
 
 export type EstadoPago = 'pendiente' | 'pagado'
@@ -235,6 +295,7 @@ export interface DatosAlta {
   cargo: string
   fechaIngreso: string
   rol: Rol
+  supervisorId?: string
 }
 
 export interface DatosPrimerIngreso {

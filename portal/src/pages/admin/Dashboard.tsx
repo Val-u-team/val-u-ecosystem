@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth'
+import { InsigniaEstrellas } from '../../components/Estrellas'
 import { PREGUNTAS_LISTA } from '../../lib/campos'
+import { ETIQUETA_FASE } from '../../lib/reclutamiento'
 import { MESES, antiguedad, diaDeNacimiento, mesDeNacimiento, nombreCompleto } from '../../lib/utiles'
-import type { Empleado, Preferencias } from '../../types'
+import type { Empleado, EntrevistaAsignada, Preferencias } from '../../types'
 
 interface Registro { empleado: Empleado; preferencias: Preferencias }
 
@@ -36,11 +38,16 @@ export default function Dashboard() {
   const { api } = useAuth()
   const [registros, setRegistros] = useState<Registro[] | null>(null)
   const [todos, setTodos] = useState<Empleado[]>([])
+  const [entrevistas, setEntrevistas] = useState<EntrevistaAsignada[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
-    Promise.all([api.todasPreferencias(), api.listarEmpleados()])
-      .then(([r, e]) => { setRegistros(r); setTodos(e.filter((x) => x.activo)) })
+    Promise.all([
+      api.todasPreferencias(),
+      api.listarEmpleados(),
+      api.misEntrevistasAsignadas().catch(() => []),
+    ])
+      .then(([r, e, ent]) => { setRegistros(r); setTodos(e.filter((x) => x.activo)); setEntrevistas(ent) })
       .catch((e: Error) => setError(e.message))
   }, [api])
 
@@ -61,9 +68,34 @@ export default function Dashboard() {
   if (error) return <p className="error">{error}</p>
   if (!registros || !resumen) return <p className="suave">Cargando…</p>
 
+  const pendientesEntrevista = entrevistas.filter((x) => !x.yaEvaluada)
+
   return (
     <>
       <h1>Dashboard de equipo</h1>
+
+      {pendientesEntrevista.length > 0 && (
+        <div className="tarjeta aviso-entrevistas">
+          <div className="cabecera-pagina" style={{ marginBottom: 8 }}>
+            <div>
+              <h2 style={{ marginBottom: 2 }}>
+                Entrevistas asignadas por Talento Humano ({pendientesEntrevista.length})
+              </h2>
+              <div className="suave">Tienes candidatos listos para tu evaluación en reclutamiento.</div>
+            </div>
+            <Link className="boton acento chico" to="/entrevistas">Ir a mis entrevistas</Link>
+          </div>
+          {pendientesEntrevista.slice(0, 4).map((item) => (
+            <div className="dato-pago" key={`${item.postulacion.id}-${item.faseAsignada}`}>
+              <div>
+                <strong>{item.postulacion.nombre}</strong> · <span className="suave">{item.formulario.cargo}</span>
+                <div className="ayuda" style={{ marginTop: 0 }}>{ETIQUETA_FASE[item.faseAsignada]}</div>
+              </div>
+              <InsigniaEstrellas promedio={item.postulacion.puntajePromedio} evaluaciones={item.postulacion.evaluaciones} compacta />
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="rejilla">
         <div className="tarjeta">

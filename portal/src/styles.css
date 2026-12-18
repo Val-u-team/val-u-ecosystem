@@ -276,6 +276,52 @@ img.avatar { object-fit: cover; background: #e6edf5; }
 /* Modal */
 .fondo-modal { position: fixed; inset: 0; background: rgb(4 30 56 / 55%); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
 .modal { background: #fff; border-radius: var(--radio); padding: 24px; width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto; }
+.modal.modal-ancho { max-width: 780px; }
+
+/* Reclutamiento: estrellas, rúbricas y menú compacto */
+.estrellas-selector { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.estrella-boton {
+  background: transparent; color: #c5d2e0; border: 1px solid var(--borde); border-radius: 10px;
+  width: 38px; height: 38px; padding: 0; font-size: 1.3rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.estrella-boton:hover:not(:disabled) { background: #fff8dc; color: #d69d00; border-color: var(--amarillo); }
+.estrella-boton.activa { background: #fff4cc; color: #d69d00; border-color: var(--amarillo); }
+.estrellas-valor { font-size: 0.85rem; font-weight: 700; color: var(--azul-oscuro); margin-left: 6px; white-space: nowrap; }
+.estrellas-resumen { display: flex; flex-direction: column; gap: 2px; }
+.estrellas-resumen.compacta { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.estrellas-insignia {
+  display: inline-flex; align-items: center; gap: 4px; background: #fff4cc; color: #7a5a00;
+  border: 1px solid var(--amarillo); border-radius: 999px; padding: 2px 10px; font-size: 0.85rem; white-space: nowrap;
+}
+.estrella-icono { color: #d69d00; font-size: 0.95rem; line-height: 1; }
+.contexto-candidato { background: #f3f6fa; border: 1px solid var(--borde); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.panel-previo { background: #f8fbff; border: 1px solid var(--borde); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.bloques-puntajes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.bloque-rubrica { border: 1px solid var(--borde); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; background: #fff; }
+.bloque-rubrica-cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.resumen-calificacion {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  border-top: 2px solid var(--borde); padding-top: 14px; margin-top: 12px;
+}
+.enlace-detalles { cursor: pointer; font-weight: 700; color: var(--azul); font-size: 0.9rem; }
+.menu-acciones { position: relative; }
+.menu-acciones-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); min-width: 240px; background: #fff;
+  border: 1px solid var(--borde); border-radius: 12px; box-shadow: 0 8px 24px rgb(4 30 56 / 20%);
+  padding: 6px; z-index: 30; display: flex; flex-direction: column; gap: 2px;
+}
+.menu-acciones-panel button {
+  background: transparent; color: var(--texto); text-align: left; border-radius: 8px;
+  padding: 8px 12px; font-weight: 400; font-size: 0.9rem; width: 100%;
+}
+.menu-acciones-panel button:hover:not(:disabled) { background: #e8f1fa; color: var(--azul-oscuro); }
+.menu-acciones-panel button.texto-peligro { color: var(--peligro); font-weight: 700; }
+.menu-acciones-panel button.texto-peligro:hover:not(:disabled) { background: #fbe3e1; }
+.checklist-onboarding { display: flex; flex-direction: column; gap: 8px; }
+.aviso-entrevistas { border-left: 5px solid var(--amarillo); background: #fffdf4; }
+a.boton.acento { background: var(--amarillo); color: var(--azul-oscuro); }
+a.boton.acento:hover { background: #e5ad00; }
 
 /* Acceso */
 .acceso { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }

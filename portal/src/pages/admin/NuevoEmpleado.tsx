@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth'
 import type { DatosAlta } from '../../types'
 
@@ -9,10 +9,27 @@ const VACIO: DatosAlta = {
   fechaIngreso: new Date().toISOString().slice(0, 10), rol: 'empleado',
 }
 
+interface EstadoPrecarga {
+  desdeCandidato?: string
+  nombres?: string
+  apellidos?: string
+  correoCorporativo?: string
+  cargo?: string
+  supervisorId?: string
+}
+
 export default function NuevoEmpleado() {
   const { api } = useAuth()
   const navegar = useNavigate()
-  const [d, setD] = useState<DatosAlta>({ ...VACIO })
+  const precarga = (useLocation().state ?? null) as EstadoPrecarga | null
+  const [d, setD] = useState<DatosAlta>(() => ({
+    ...VACIO,
+    nombres: precarga?.nombres ?? '',
+    apellidos: precarga?.apellidos ?? '',
+    correoCorporativo: precarga?.correoCorporativo ?? '',
+    cargo: precarga?.cargo ?? '',
+    supervisorId: precarga?.supervisorId ?? '',
+  }))
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
@@ -34,6 +51,11 @@ export default function NuevoEmpleado() {
   return (
     <>
       <h1>Nuevo empleado</h1>
+      {precarga?.desdeCandidato && (
+        <p className="nota-amarilla">
+          Datos precargados desde Reclutamiento (Fase 5) para <strong>{precarga.desdeCandidato}</strong>. Revisa el correo corporativo sugerido antes de dar de alta.
+        </p>
+      )}
       <form className="tarjeta" onSubmit={enviar}>
         <p className="suave">
           {api.modo === 'supabase'
