@@ -1,4 +1,4 @@
-# Plantillas de correos de Supabase Auth — Val-u
+# Plantillas de correos de Supabase Auth — Ecosystem Val-u
 
 Todas estas plantillas están en español y muestran el **logo de Val-u centrado en la parte superior** usando `{{ .SiteURL }}/icono-192.png` (así funciona automáticamente tanto en el enlace de pruebas como luego en `https://ecosystem.myval-u.com`).
 
@@ -41,7 +41,7 @@ Restablece tu contraseña — Ecosystem Val-u
               </h1>
               <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#14263a;">Hola,</p>
               <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#14263a;">
-                recibimos una solicitud para cambiar tu contraseña en el <strong>Directorio de Empleados de Val-u</strong>. Haz clic en el siguiente botón para crear una nueva clave:
+                recibimos una solicitud para cambiar tu contraseña en <strong>Ecosystem Val-u</strong>. Haz clic en el siguiente botón para crear una nueva clave:
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 24px auto;">
                 <tr>
@@ -80,7 +80,7 @@ Restablece tu contraseña — Ecosystem Val-u
 
 **Subject:**
 ```text
-¡Bienvenido/a a Val-u! Activa tu acceso al Directorio
+¡Bienvenido/a a Ecosystem Val-u! Activa tu acceso
 ```
 
 **Body (HTML):**
@@ -110,7 +110,7 @@ Restablece tu contraseña — Ecosystem Val-u
               </h1>
               <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#14263a;">Hola,</p>
               <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#14263a;">
-                ya tienes tu acceso listo al <strong>Directorio de Empleados de Val-u</strong>. Haz clic en el botón para crear tu contraseña y completar tu perfil inicial:
+                ya tienes tu acceso listo en <strong>Ecosystem Val-u</strong>. Haz clic en el botón para crear tu contraseña y completar tu perfil inicial:
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 24px auto;">
                 <tr>
@@ -175,7 +175,7 @@ Confirma tu correo — Ecosystem Val-u
                 CONFIRMA TU CORREO
               </h1>
               <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#14263a;">
-                Confirma tu dirección de correo para completar el acceso al <strong>Directorio de Empleados de Val-u</strong>:
+                Confirma tu dirección de correo para completar el acceso a <strong>Ecosystem Val-u</strong>:
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 24px auto;">
                 <tr>
@@ -240,7 +240,7 @@ Tu enlace de acceso — Ecosystem Val-u
                 ENLACE DE ACCESO
               </h1>
               <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#14263a;">
-                Usa el siguiente botón para entrar de forma segura al <strong>Directorio de Empleados de Val-u</strong>:
+                Usa el siguiente botón para entrar de forma segura a <strong>Ecosystem Val-u</strong>:
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 24px auto;">
                 <tr>
@@ -305,7 +305,7 @@ Confirma tu nuevo correo — Ecosystem Val-u
                 CONFIRMA TU NUEVO CORREO
               </h1>
               <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#14263a;">
-                Recibimos una solicitud para actualizar tu dirección de correo en el <strong>Directorio de Empleados de Val-u</strong>. Confirma el cambio con el siguiente botón:
+                Recibimos una solicitud para actualizar tu dirección de correo en <strong>Ecosystem Val-u</strong>. Confirma el cambio con el siguiente botón:
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 24px auto;">
                 <tr>
@@ -370,7 +370,7 @@ Tu código de verificación — Ecosystem Val-u
                 CÓDIGO DE VERIFICACIÓN
               </h1>
               <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#14263a;">
-                Usa este código para confirmar tu identidad en el <strong>Directorio de Empleados de Val-u</strong>:
+                Usa este código para confirmar tu identidad en <strong>Ecosystem Val-u</strong>:
               </p>
               <div style="text-align:center;margin:0 0 20px 0;padding:14px;background-color:#f3f6fa;border-radius:10px;border:1px solid #d9e2ec;font-size:26px;font-weight:700;letter-spacing:6px;color:#05539a;">
                 {{ .Token }}

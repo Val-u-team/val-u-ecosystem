@@ -266,7 +266,7 @@ Deno.serve(async (req) => {
     const cuerpo = [
       `Hola ${primerNombre},`,
       '¡te damos la bienvenida oficial al Ecosystem Val-u, la evolución de nuestro ambiente de trabajo!',
-      'Este correo sirve como constancia de tu primer inicio de sesión y activación de cuenta en el Directorio de Empleados.',
+      'Este correo sirve como constancia de tu primer inicio de sesión y activación de cuenta en Ecosystem Val-u.',
       'Desde tu portal podrás consultar tu perfil, gestionar tus vacaciones, revisar tus comprobantes de pago y mantener tus datos siempre al día.',
     ].join('\n\n')
 
@@ -422,10 +422,10 @@ Deno.serve(async (req) => {
     }
 
     const periodoTexto = etiquetaPeriodo(String(pago.periodo))
-    const asunto = `Tu pago de ${periodoTexto} ya está disponible — Val-u`
+    const asunto = `Tu pago de ${periodoTexto} ya está disponible — Ecosystem Val-u`
     const cuerpo = [
       `Hola ${emp.nombres},`,
-      `ya está registrado y disponible tu comprobante de pago correspondiente a ${periodoTexto} en el Directorio de Empleados de Val-u.`,
+      `ya está registrado y disponible tu comprobante de pago correspondiente a ${periodoTexto} en Ecosystem Val-u.`,
       'Puedes consultar el detalle y descargar tus comprobantes en la sección Mis pagos.',
     ].join('\n\n')
 
